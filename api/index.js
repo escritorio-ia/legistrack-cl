@@ -190404,7 +190404,7 @@ Usa solo lo que dicen los extractos. Si los extractos no califican las normas de
     motivo: fuentes.length ? "Los documentos oficiales disponibles todav\xEDa no califican el qu\xF3rum de las normas del proyecto (suele aparecer en el primer informe de comisi\xF3n)." : "El expediente a\xFAn no tiene documentos donde se califique el qu\xF3rum."
   };
 }
-function ventanas(texto, marcadores, ancho, max) {
+function ventanas(texto, marcadores, ancho, max2) {
   const out = [];
   let ultimo = -1e9;
   for (const m of texto.matchAll(marcadores)) {
@@ -190412,7 +190412,7 @@ function ventanas(texto, marcadores, ancho, max) {
     if (i - ultimo < ancho) continue;
     ultimo = i;
     out.push(texto.slice(Math.max(0, i - 200), i + ancho));
-    if (out.length >= max) break;
+    if (out.length >= max2) break;
   }
   return out.join("\n[...]\n");
 }
@@ -191348,9 +191348,9 @@ async function leerSemanasImportadas() {
   }
   return semanasImportadas || {};
 }
-async function guardarDocFirestore(id, campos) {
+async function guardarDocFirestore(id, campos2) {
   const fields = {};
-  for (const [k, v] of Object.entries(campos)) fields[k] = { stringValue: v };
+  for (const [k, v] of Object.entries(campos2)) fields[k] = { stringValue: v };
   const r = await fetch(FS_DOC(id), {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -191988,6 +191988,143 @@ var init_actasCamaraService = __esm({
   }
 });
 
+// server/services/inventarioService.ts
+var inventarioService_exports = {};
+__export(inventarioService_exports, {
+  inventarioDatos: () => inventarioDatos
+});
+async function contar(coleccion, filtro) {
+  const { base, key } = conexionFirestore();
+  const sq = { from: [{ collectionId: coleccion }] };
+  if (filtro) sq.where = { fieldFilter: { field: { fieldPath: filtro.campo }, op: "EQUAL", value: typeof filtro.valor === "boolean" ? { booleanValue: filtro.valor } : { stringValue: filtro.valor } } };
+  const r = await fetch(`${base}:runAggregationQuery?key=${key}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ structuredAggregationQuery: { structuredQuery: sq, aggregations: [{ alias: "n", count: {} }] } }),
+    signal: AbortSignal.timeout(15e3)
+  }).catch(() => null);
+  if (!r?.ok) return null;
+  const d = await r.json();
+  return Number(d?.[0]?.result?.aggregateFields?.n?.integerValue ?? 0);
+}
+async function campos(coleccion, lista3, max2 = 3e3) {
+  const out = [];
+  let desde;
+  while (out.length < max2) {
+    const filas = await consultar({
+      from: [{ collectionId: coleccion }],
+      select: { fields: lista3.map((f) => ({ fieldPath: f })) },
+      orderBy: [{ field: { fieldPath: "__name__" }, direction: "ASCENDING" }],
+      ...desde ? { startAt: { values: [{ referenceValue: desde }], before: false } } : {},
+      limit: 500
+    }).catch(() => []);
+    if (!filas.length) break;
+    out.push(...filas.map((f) => ({ id: f.id, ...camposAObjeto(f.datos) })));
+    const { proy } = conexionFirestore();
+    desde = `projects/${proy}/databases/(default)/documents/${coleccion}/${filas[filas.length - 1].id}`;
+    if (filas.length < 500) break;
+  }
+  return out;
+}
+async function inventarioDatos(forzar = false) {
+  if (!forzar && memoria2 && memoria2.hasta > Date.now()) return memoria2.datos;
+  const [registro, registroCamara, registroSenado, senadoDetalle, presentaciones, presPendientes, presConTexto, sala, historiales, videos] = await Promise.all([
+    contar("registro_sesiones"),
+    contar("registro_sesiones", { campo: "camara", valor: "C\xE1mara" }),
+    contar("registro_sesiones", { campo: "camara", valor: "Senado" }),
+    contar("sesiones_senado_detalle"),
+    contar("presentaciones_senado"),
+    contar("presentaciones_senado", { campo: "pendiente", valor: true }),
+    contar("presentaciones_senado", { campo: "error", valor: "" }),
+    contar("sesiones_sala"),
+    contar("historial_proyectos"),
+    contar("analisis_videos_sesion")
+  ]);
+  const [actas, docs, cola] = await Promise.all([
+    campos("actas_camara", ["comision", "fecha", "texto", "cuenta", "asistenciaOficial", "importadoEn", "opendataActualizado"]),
+    campos("documentos_camara", ["comision", "fecha", "texto", "importadoEn"]),
+    campos("cola_transcripcion", ["comision", "camara", "estado", "actualizado"])
+  ]);
+  const porComision = /* @__PURE__ */ new Map();
+  const fila = (nombre, camara) => {
+    const k = `${camara}|${nombre || "Sin comisi\xF3n"}`;
+    if (!porComision.has(k)) porComision.set(k, { camara, comision: nombre || "Sin comisi\xF3n", sesiones: 0, conActa: 0, conCuenta: 0, conAsistencia: 0, documentos: 0, docsConTexto: 0, transcritas: 0, conInforme: 0, enCola: 0, sinVideo: 0, error: 0, desde: null, hasta: null });
+    return porComision.get(k);
+  };
+  const rango = (f, fecha) => {
+    if (!fecha) return;
+    if (!f.desde || fecha < f.desde) f.desde = fecha;
+    if (!f.hasta || fecha > f.hasta) f.hasta = fecha;
+  };
+  for (const a of actas) {
+    const f = fila(a.comision, "C\xE1mara");
+    f.sesiones++;
+    rango(f, a.fecha);
+    if (a.texto) f.conActa++;
+    if (a.cuenta) f.conCuenta++;
+    if ((a.asistenciaOficial || []).length) f.conAsistencia++;
+  }
+  for (const d of docs) {
+    const f = fila(d.comision, "C\xE1mara");
+    f.documentos++;
+    if (d.texto) f.docsConTexto++;
+    rango(f, d.fecha);
+  }
+  const estados = {};
+  for (const t of cola) {
+    if (String(t.id).startsWith("_")) continue;
+    estados[t.estado] = (estados[t.estado] || 0) + 1;
+    const f = fila(t.comision, /senado/i.test(t.camara) ? "Senado" : "C\xE1mara");
+    if (t.estado === "informe_listo") {
+      f.transcritas++;
+      f.conInforme++;
+    } else if (t.estado === "transcrita" || t.estado === "informe_pendiente") f.transcritas++;
+    else if (t.estado === "sin_video") f.sinVideo++;
+    else if (t.estado === "error") f.error++;
+    else f.enCola++;
+  }
+  const [control, opendata2] = await Promise.all([leerDoc("cola_transcripcion/_control").catch(() => null), leerDoc("registro_indice/opendata_camara").catch(() => null)]);
+  const datos = {
+    generado: (/* @__PURE__ */ new Date()).toISOString(),
+    totales: {
+      registro,
+      registroCamara,
+      registroSenado,
+      camaraActas: actas.length,
+      camaraActasConTexto: actas.filter((a) => a.texto).length,
+      camaraConAsistenciaOficial: actas.filter((a) => (a.asistenciaOficial || []).length).length,
+      camaraDocumentos: docs.length,
+      camaraDocumentosConTexto: docs.filter((d) => d.texto).length,
+      senadoDetalle,
+      presentaciones,
+      presPendientes,
+      presConTexto,
+      sala,
+      historiales,
+      videos
+    },
+    transcripcion: { estados, activa: !!control?.activa, ultimoPaso: control?.ultimoPaso || null, pausaHasta: control?.sinCreditoHasta || null },
+    ultimas: {
+      actaCamara: max(actas.map((a) => a.importadoEn)),
+      documentoCamara: max(docs.map((d) => d.importadoEn)),
+      transcripcion: max(cola.map((t) => t.actualizado)),
+      opendataCamara: opendata2?.ultima || null
+    },
+    opendataCamara: opendata2 ? { sesiones: opendata2.sesiones ?? null, errores: opendata2.errores ?? null, ultimoError: opendata2.ultimoError || "" } : null,
+    porComision: Array.from(porComision.values()).sort((a, b) => a.camara.localeCompare(b.camara) || b.sesiones + b.documentos + b.transcritas - (a.sesiones + a.documentos + a.transcritas))
+  };
+  memoria2 = { hasta: Date.now() + 10 * 60 * 1e3, datos };
+  return datos;
+}
+var max, memoria2;
+var init_inventarioService = __esm({
+  "server/services/inventarioService.ts"() {
+    init_firestoreRest();
+    max = (xs) => xs.filter(Boolean).sort().pop() || null;
+    memoria2 = null;
+  }
+});
+
 // server/services/relacionadosService.ts
 var relacionadosService_exports = {};
 __export(relacionadosService_exports, {
@@ -192014,7 +192151,7 @@ async function listadoAnio(anio) {
   return out;
 }
 async function indiceProyectos() {
-  if (memoria2 && memoria2.hasta > Date.now()) return { items: memoria2.items, faltan: [] };
+  if (memoria3 && memoria3.hasta > Date.now()) return { items: memoria3.items, faltan: [] };
   const actual = (/* @__PURE__ */ new Date()).getFullYear();
   const anios = Array.from({ length: actual - DESDE_ANIO + 1 }, (_, i) => DESDE_ANIO + i);
   const items = [];
@@ -192041,7 +192178,7 @@ async function indiceProyectos() {
   };
   await Promise.all([trabajador(), trabajador(), trabajador(), trabajador()]);
   const unicos3 = Array.from(new Map(items.map((x) => [x[0], x])).values());
-  if (!faltan.length) memoria2 = { hasta: Date.now() + 6 * 3600 * 1e3, items: unicos3 };
+  if (!faltan.length) memoria3 = { hasta: Date.now() + 6 * 3600 * 1e3, items: unicos3 };
   return { items: unicos3, faltan };
 }
 function terminos2(titulo) {
@@ -192095,14 +192232,14 @@ async function proyectosRelacionados(boletin, tituloPropio) {
   }).filter(Boolean).sort((a, b) => b.puntaje - a.puntaje || b.fecha.localeCompare(a.fecha)).slice(0, 15);
   return { disponible: true, titulo, normas: normas.map(etiquetaNorma), mismaNorma, totalMismaNorma, materiaSimilar, total: items.length, desde: DESDE_ANIO, faltan };
 }
-var WS, DESDE_ANIO, decod, memoria2, norm6, VACIAS2, raiz2, etiquetaNorma;
+var WS, DESDE_ANIO, decod, memoria3, norm6, VACIAS2, raiz2, etiquetaNorma;
 var init_relacionadosService = __esm({
   "server/services/relacionadosService.ts"() {
     init_firestoreRest();
     WS = "https://opendata.camara.cl/camaradiputados/WServices/WSLegislativo.asmx";
     DESDE_ANIO = 2014;
     decod = (s) => s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
-    memoria2 = null;
+    memoria3 = null;
     norm6 = (s) => s.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
     VACIAS2 = new Set("de la el los las del y a en que para por con sin su sus se al o u un una unos unas sobre como entre ante bajo desde hasta hacia lo le les mas este esta estos estas ese esa dicho dicha cual cuales cuyo cuya no ni e otros otras otro otra todo toda todos todas modifica modificar modificacion modificaciones introduce establece establecer crea crear dispone fija fijar regula regular declara ley leyes n numero articulo articulos codigo decreto fuerza dfl proyecto materia materias objeto fin efecto efectos normas norma diversos diversas cuerpos legales legal respecto relativo relativa indica senala ambito cuanto caso casos forma fecha nacional deroga incorpora sustituye agrega perfecciona mejora fortalece facilita permite promueve aplicacion manera medidas medida debe deben cada ano anos dia dias tal tales mismo misma demas parte".split(" "));
     raiz2 = (w) => w.length > 5 ? w.replace(/(ciones|cion|mente|idades|idad|es|s)$/, "") : w;
@@ -196690,8 +196827,8 @@ function htmlATextoLegible(html) {
   ).replace(/[ \t\f\v ]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
 }
 var PALABRAS_JURIDICAS = /sanci|multa|infracci|autoridad|agencia|organismo|derecho|obligaci|deber|plazo|fiscaliz|vigencia|definici|responsable|titular|consentimiento|penalt|fine|authority|right|obligation|controller|processor|penalty|supervis|prazo|san[cç]|autoridade|direito|dever/i;
-function seleccionarFragmentosRelevantes(texto, query, max) {
-  if (texto.length <= max) return texto;
+function seleccionarFragmentosRelevantes(texto, query, max2) {
+  if (texto.length <= max2) return texto;
   const terminos3 = (query || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
   const TAM = 1400;
   const trozos = [];
@@ -196705,12 +196842,12 @@ function seleccionarFragmentosRelevantes(texto, query, max) {
   const elegidos = /* @__PURE__ */ new Set([0, 1, 2]);
   let largo = trozos.slice(0, 3).reduce((n, t) => n + t.txt.length, 0);
   for (const t of [...trozos].sort((a, b) => b.score - a.score)) {
-    if (largo >= max) break;
+    if (largo >= max2) break;
     if (elegidos.has(t.i) || t.score === 0) continue;
     elegidos.add(t.i);
     largo += t.txt.length;
   }
-  return trozos.filter((t) => elegidos.has(t.i)).map((t) => t.txt).join("\n[...]\n").slice(0, max);
+  return trozos.filter((t) => elegidos.has(t.i)).map((t) => t.txt).join("\n[...]\n").slice(0, max2);
 }
 var IDIOMA_CELLAR2 = { ES: "spa", EN: "eng", FR: "fra", DE: "deu", PT: "por", IT: "ita" };
 async function fetchTextoFuenteConProveniencia(url, query) {
@@ -199773,6 +199910,14 @@ apiRouter.get("/proyecto/:id", async (req, res) => {
   }
   res.json(proyecto);
 });
+apiRouter.get("/inventario", async (req, res) => {
+  try {
+    const { inventarioDatos: inventarioDatos2 } = await Promise.resolve().then(() => (init_inventarioService(), inventarioService_exports));
+    res.json(await inventarioDatos2(req.query.forzar === "1"));
+  } catch (err) {
+    res.status(500).json({ error: err?.message || String(err) });
+  }
+});
 apiRouter.get("/proyecto/:id/relacionados", async (req, res) => {
   try {
     const { proyectosRelacionados: proyectosRelacionados2 } = await Promise.resolve().then(() => (init_relacionadosService(), relacionadosService_exports));
@@ -199840,12 +199985,12 @@ apiRouter.get("/proyecto/:id/comparado", async (req, res) => {
       comparaciones: []
     });
   }
-  const recorte = (t, max, marcadores) => {
-    if (t.length <= max) return t;
+  const recorte = (t, max2, marcadores) => {
+    if (t.length <= max2) return t;
     const low = t.toLowerCase();
     const pos = marcadores.map((m) => low.lastIndexOf(m)).filter((i) => i >= 0).sort((x, y) => y - x)[0];
-    const ini = pos !== void 0 && pos > 0 ? Math.max(0, Math.min(pos - 300, t.length - max)) : 0;
-    return (ini > 0 ? "[...] " : "") + t.slice(ini, ini + max) + " [...]";
+    const ini = pos !== void 0 && pos > 0 ? Math.max(0, Math.min(pos - 300, t.length - max2)) : 0;
+    return (ini > 0 ? "[...] " : "") + t.slice(ini, ini + max2) + " [...]";
   };
   const exMensaje = textoMensaje ? recorte(textoMensaje, 9e3, ["proyecto de ley", "art\xEDculo \xFAnico", "art\xEDculo 1"]) : "";
   const exInforme = textoInforme ? recorte(textoInforme, 12e3, ["proyecto de ley", "texto aprobado", "texto del proyecto"]) : "";

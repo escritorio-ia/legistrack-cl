@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import InventarioDatos from "../components/InventarioDatos";
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
@@ -268,6 +269,9 @@ export default function SettingsView({
       transition={{ duration: 0.3 }}
       className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 lg:px-8 py-5 sm:py-8 flex flex-col gap-6"
     >
+      {/* Inventario de datos cargados */}
+      <InventarioDatos />
+
       {/* Settings Header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between border-b border-slate-200 pb-5 gap-4">
         <div>

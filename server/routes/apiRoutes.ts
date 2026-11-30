@@ -424,6 +424,12 @@ apiRouter.get("/proyecto/:id", async (req: Request, res: Response) => {
 // fabricado que se usaba antes. Requiere que exista un informe .docx real
 // para la comisión pedida; si no existe, se informa explícitamente en vez de
 // simular contenido.
+// Inventario de datos cargados (conteos y detalle por comisión).
+apiRouter.get("/inventario", async (req: Request, res: Response) => {
+  try { const { inventarioDatos } = await import("../services/inventarioService"); res.json(await inventarioDatos(req.query.forzar === "1")); }
+  catch (err: any) { res.status(500).json({ error: err?.message || String(err) }); }
+});
+
 // Proyectos relacionados con un boletín (listado oficial de mociones y mensajes de la Cámara, sin IA).
 apiRouter.get("/proyecto/:id/relacionados", async (req: Request, res: Response) => {
   try {
