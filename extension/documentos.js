@@ -9,14 +9,17 @@ async function enviarDocumentosDeLaPagina(prmID) {
   }).filter((d) => d.docId);
   if (!docs.length) return true;
   const { camaraDocsEnviados = [] } = await chrome.storage.local.get("camaraDocsEnviados");
-  const todos = docs.filter((d) => !camaraDocsEnviados.includes(d.docId));
+  const { camaraDocsFallidos: fallidosPrevios = {} } = await chrome.storage.local.get("camaraDocsFallidos");
+  const todos = docs.filter((d) => !camaraDocsEnviados.includes(d.docId) && (fallidosPrevios[d.docId] || 0) < 3);
   const pendientes = todos; // todos los de la página, con una pausa breve entre cada uno
   if (!pendientes.length) return true;
   const aviso = document.createElement("div");
   aviso.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:99999;background:#0f172a;color:#fff;padding:10px 14px;border-radius:10px;font:600 13px system-ui;box-shadow:0 4px 16px rgba(0,0,0,.3);max-width:360px";
   document.body.appendChild(aviso);
   let ok = 0, err = "";
+  const { camaraDocsFallidos = {} } = await chrome.storage.local.get("camaraDocsFallidos");
   for (const [i, d] of pendientes.entries()) {
+    chrome.runtime.sendMessage({ tipo: "recorrido-latido" }).catch(() => {});
     if (i) await new Promise((ok) => setTimeout(ok, 1000)); // sin apuro: no cargar el servidor de la Cámara
     aviso.textContent = `Legislación++: enviando documentos (${i + 1} de ${pendientes.length})…`;
     let base64 = "";
@@ -40,12 +43,12 @@ async function enviarDocumentosDeLaPagina(prmID) {
     // Si falló con el archivo, al menos se guardan los datos y el enlace.
     if (!resp?.ok && base64) resp = await mandar("");
     if (resp?.ok) { ok++; camaraDocsEnviados.push(d.docId); await chrome.storage.local.set({ camaraDocsEnviados: camaraDocsEnviados.slice(-8000) }); }
-    else err = resp?.error || "sin respuesta";
+    else { err = resp?.error || "sin respuesta"; camaraDocsFallidos[d.docId] = (camaraDocsFallidos[d.docId] || 0) + 1; await chrome.storage.local.set({ camaraDocsFallidos }); }
   }
   aviso.style.background = ok ? "#047857" : "#b91c1c";
   aviso.textContent = ok ? `Legislación++: ${ok} documento(s) guardados${err ? ` (alguno falló: ${err})` : ""}.` : `Legislación++: no se pudieron enviar los documentos (${err}).`;
   setTimeout(() => aviso.remove(), 7000);
-  return !err && todos.length <= pendientes.length;
+  return ok === pendientes.length || !docs.some((d) => !camaraDocsEnviados.includes(d.docId) && (camaraDocsFallidos[d.docId] || 0) < 3);
 }
 
 (async function () {

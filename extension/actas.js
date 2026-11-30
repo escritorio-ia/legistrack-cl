@@ -18,7 +18,9 @@ async function enviarSesionesDeLaPagina(prmID) {
 
   const firma = (s) => [s.sesionId, s.actaDocId, s.cuentaDocId, s.asistencia, s.votacion, s.resultado].join(":");
   const { sesionesCamaraEnviadas = [] } = await chrome.storage.local.get("sesionesCamaraEnviadas");
-  const todasPendientes = sesiones.filter((s) => !sesionesCamaraEnviadas.includes(firma(s)));
+  // Una sesión que falla 3 veces seguidas se deja de lado (queda registrado), para que la página pueda darse por revisada.
+  const { sesionesCamaraFallidas = {} } = await chrome.storage.local.get("sesionesCamaraFallidas");
+  const todasPendientes = sesiones.filter((s) => !sesionesCamaraEnviadas.includes(firma(s)) && (sesionesCamaraFallidas[firma(s)] || 0) < 3);
   const pendientes = todasPendientes.slice(0, 10);
   if (pendientes.length === 0) return true;
 
@@ -46,6 +48,7 @@ async function enviarSesionesDeLaPagina(prmID) {
   };
   let ok = 0, err = "";
   for (const [i, s] of pendientes.entries()) {
+    chrome.runtime.sendMessage({ tipo: "recorrido-latido" }).catch(() => {});
     aviso.textContent = `Legislación++: enviando sesión N° ${s.numero} (${i + 1} de ${pendientes.length}): citación, cuenta, asistencia, acta, votación y resultado…`;
     const base = `/legislacion/comisiones`;
     const q = `prmId=${prmID}&prmIdSesion=${s.sesionId}`;
@@ -68,13 +71,18 @@ async function enviarSesionesDeLaPagina(prmID) {
       ok++;
       sesionesCamaraEnviadas.push(firma(s));
       await chrome.storage.local.set({ sesionesCamaraEnviadas: sesionesCamaraEnviadas.slice(-5000) });
-    } else err = resp?.error || "sin respuesta";
+    } else {
+      err = resp?.error || "sin respuesta";
+      sesionesCamaraFallidas[firma(s)] = (sesionesCamaraFallidas[firma(s)] || 0) + 1;
+      await chrome.storage.local.set({ sesionesCamaraFallidas });
+    }
   }
   aviso.style.background = ok ? "#047857" : "#b91c1c";
   aviso.textContent = ok ? `Legislación++: ${ok} sesión(es) guardadas con citación, cuenta, asistencia, acta, votación y resultado${err ? ` (alguna falló: ${err})` : ""}.` : `Legislación++: no se pudieron enviar las sesiones (${err}).`;
   setTimeout(() => aviso.remove(), 8000);
   // Página completa: nada falló y no quedaron sesiones sin enviar (se envían hasta 10 por visita).
-  return !err && todasPendientes.length <= pendientes.length;
+  const quedan = sesiones.filter((s) => !sesionesCamaraEnviadas.includes(firma(s)) && (sesionesCamaraFallidas[firma(s)] || 0) < 3).length;
+  return quedan === 0;
 }
 
 // Recorrido automático (iniciado desde la ventanita de la extensión): al terminar esta página, pregunta qué sigue

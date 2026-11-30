@@ -287,8 +287,9 @@ async function iniciarRecorrido(meses, auto = false) {
   // Si hay un recorrido que se detuvo antes de terminar con los mismos meses, se continúa donde quedó.
   const previo = await leerRecorrido();
   let lista;
-  if (previo && !previo.activo && previo.meses === meses && previo.actual && previo.cola && !/^Terminado/.test(previo.motivo || "")) {
-    lista = [previo.actual, ...previo.cola];
+  if (previo && !previo.activo && previo.actual && previo.cola && !/^Terminado/.test(previo.motivo || "")) {
+    // Se retoma donde quedó (aunque se pidan otros meses: el plan de cada comisión se recalcula).
+    lista = [previo.actual, ...previo.cola].map((c) => ({ prmID: c.prmID, nombre: c.nombre }));
   } else {
     const { app } = await config();
     const resp = await fetch(`${app}/api/camara/comisiones-prm`);
@@ -296,6 +297,9 @@ async function iniciarRecorrido(meses, auto = false) {
     try { lista = JSON.parse(cuerpo).comisiones || []; }
     catch { throw new Error(`La app (${app}) no entregó la lista de comisiones (HTTP ${resp.status}). Revisa que esté publicada la última versión y la dirección en Opciones.`); }
   }
+  // Primero las comisiones revisadas hace más tiempo (o nunca): así cada recorrido sigue donde quedó el anterior.
+  const { camaraComisionVisitada = {} } = await chrome.storage.local.get("camaraComisionVisitada");
+  lista = [...lista].sort((a, b) => (camaraComisionVisitada[a.prmID] || 0) - (camaraComisionVisitada[b.prmID] || 0));
   // Solo comisiones con algo pendiente (un mes pasado no recorrido, o el mes en curso no revisado hoy).
   const conPendientes = [];
   for (const c of lista) { const pl = await planComision(c, meses); if (pl) conPendientes.push(pl); }
@@ -305,6 +309,7 @@ async function iniciarRecorrido(meses, auto = false) {
     return r;
   }
   const p0 = conPendientes[0];
+  await marcarComisionVisitada(p0.prmID);
   const tab = await chrome.tabs.create({ url: p0.fase === "documentos" ? URL_DOCUMENTOS(p0.prmID) : URL_SESIONES(p0.prmID), active: false });
   const r = { activo: true, auto, meses, total: conPendientes.length, hechas: 0, cola: conPendientes.slice(1), actual: conPendientes[0], tabId: tab.id, inicio: new Date().toISOString(), ultimaSenal: Date.now() };
   await guardarRecorrido(r);
@@ -320,19 +325,32 @@ async function detenerRecorrido(motivo) {
   if (r.tabId) chrome.tabs.remove(r.tabId).catch(() => {});
   return r;
 }
+async function marcarComisionVisitada(prm) {
+  if (!prm) return;
+  const { camaraComisionVisitada = {} } = await chrome.storage.local.get("camaraComisionVisitada");
+  camaraComisionVisitada[prm] = Date.now();
+  await chrome.storage.local.set({ camaraComisionVisitada });
+}
 async function avanzarComision(r) {
+  await marcarComisionVisitada(r.actual?.prmID);
   r.hechas++;
   const sig = r.cola.shift();
   if (!sig) { await guardarRecorrido(r); return detenerRecorrido(`Terminado: ${r.hechas} comisiones revisadas`); }
   const pl = sig.fase ? sig : await planComision(sig, r.meses);
   if (!pl) return avanzarComision(r);
   r.actual = pl;
+  await marcarComisionVisitada(pl.prmID); // si se interrumpe aquí, el próximo recorrido parte por otras
   r.ultimaSenal = Date.now();
   await guardarRecorrido(r);
   await new Promise((ok) => setTimeout(ok, 3000));
   chrome.tabs.update(r.tabId, { url: pl.fase === "documentos" ? URL_DOCUMENTOS(pl.prmID) : URL_SESIONES(pl.prmID) }).catch(() => detenerRecorrido("Se cerró la pestaña del recorrido"));
 }
 chrome.runtime.onMessage.addListener((msg, sender, responder) => {
+  if (msg?.tipo === "recorrido-latido") {
+    // La página sigue trabajando (muchas sesiones o actas pesadas): el vigilante no debe saltarla.
+    (async () => { const r = await leerRecorrido(); if (r?.activo && sender.tab?.id === r.tabId) { r.ultimaSenal = Date.now(); await guardarRecorrido(r); } responder({ ok: true }); })();
+    return true;
+  }
   if (msg?.tipo === "recorrido-siguiente") {
     (async () => {
       const r = await leerRecorrido();
