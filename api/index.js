@@ -169628,7 +169628,7 @@ function apartarClave(k) {
 }
 function esAgotamiento(motivo) {
   const m = String(motivo || "");
-  return /HTTP 402|credits are depleted|prepayment|billing/i.test(m) || /HTTP 429[^|]*(quota|exceeded|RESOURCE_EXHAUSTED|per day)/i.test(m);
+  return /HTTP 402|prepayment credits are depleted/i.test(m) || /HTTP 429[^|]*(exceeded your current quota|RESOURCE_EXHAUSTED|per day)/i.test(m);
 }
 var valida, apartadas;
 var init_geminiClaves = __esm({
@@ -191861,7 +191861,8 @@ async function sincronizarSesionesCamaraOpendata(opciones = {}) {
       const c = cola.shift();
       for (const anio of anios) {
         try {
-          const r = await fetch(`${OPENDATA_SESIONES}?prmComisionId=${c.prmID}&prmAnno=${anio}`, { headers: { "User-Agent": "LegisTrackCL/1.0 (datos abiertos)" }, signal: AbortSignal.timeout(3e4) });
+          let r = await fetch(`${OPENDATA_SESIONES}?prmComisionId=${c.prmID}&prmAnno=${anio}`, { headers: { "User-Agent": "LegisTrackCL/1.0 (datos abiertos)" }, signal: AbortSignal.timeout(3e4) });
+          if (!r.ok) r = await fetch(OPENDATA_SESIONES, { method: "POST", headers: { "User-Agent": "LegisTrackCL/1.0 (datos abiertos)", "Content-Type": "application/x-www-form-urlencoded" }, body: `prmComisionId=${c.prmID}&prmAnno=${anio}`, signal: AbortSignal.timeout(3e4) });
           if (!r.ok) {
             errores++;
             ultimoError = `HTTP ${r.status}`;
@@ -191893,7 +191894,7 @@ async function sincronizarSesionesCamaraOpendata(opciones = {}) {
       comisiones++;
     }
   };
-  await Promise.all([trabajador(), trabajador(), trabajador(), trabajador()]);
+  await Promise.all([trabajador(), trabajador()]);
   await escribirDoc("registro_indice/opendata_camara", { historicoHecho: !incompleto && sesiones > 0, ultima: (/* @__PURE__ */ new Date()).toISOString(), sesiones, errores, ultimoError, desde }).catch(() => void 0);
   return { ok: true, desde, comisiones, sesiones, errores, incompleto, ultimoError };
 }
@@ -193729,7 +193730,7 @@ async function buscarVideo(t) {
   await guardarTrabajo(t, { videoId: v.id, titulo: v.title, duracion, total: duracion ? Math.max(1, Math.ceil(duracion / SEGUNDOS_POR_PARTE_TRANSCRIPCION)) : 1, estado: "transcribiendo", intentos: 0, error: "" });
   return v.id;
 }
-var esSinCredito = (m) => /HTTP 402|credits are depleted|billing|RESOURCE_EXHAUSTED.*prepay/i.test(String(m || ""));
+var esSinCredito = (m) => /HTTP 402|prepayment credits are depleted/i.test(String(m || ""));
 var PAUSA_SIN_CREDITO_MS = 60 * 60 * 1e3;
 async function pausarPorCredito(motivo) {
   await escribirDoc(`${COLA}/_control`, { sinCreditoHasta: new Date(Date.now() + PAUSA_SIN_CREDITO_MS).toISOString(), sinCreditoMotivo: motivo.slice(0, 300) }).catch(() => void 0);

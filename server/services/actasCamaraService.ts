@@ -157,7 +157,9 @@ export async function sincronizarSesionesCamaraOpendata(opciones: { dias?: numbe
       const c = cola.shift();
       for (const anio of anios) {
         try {
-          const r = await fetch(`${OPENDATA_SESIONES}?prmComisionId=${c.prmID}&prmAnno=${anio}`, { headers: { "User-Agent": "LegisTrackCL/1.0 (datos abiertos)" }, signal: AbortSignal.timeout(30000) });
+          // GET y, si el servicio responde error, la misma consulta por POST (ambas formas son del propio servicio web).
+          let r = await fetch(`${OPENDATA_SESIONES}?prmComisionId=${c.prmID}&prmAnno=${anio}`, { headers: { "User-Agent": "LegisTrackCL/1.0 (datos abiertos)" }, signal: AbortSignal.timeout(30000) });
+          if (!r.ok) r = await fetch(OPENDATA_SESIONES, { method: "POST", headers: { "User-Agent": "LegisTrackCL/1.0 (datos abiertos)", "Content-Type": "application/x-www-form-urlencoded" }, body: `prmComisionId=${c.prmID}&prmAnno=${anio}`, signal: AbortSignal.timeout(30000) });
           if (!r.ok) { errores++; ultimoError = `HTTP ${r.status}`; continue; }
           for (const x of parsearSesionesOpendata(await r.text())) {
             if (x.fecha < desde || x.fecha > hoy) continue;
@@ -173,7 +175,7 @@ export async function sincronizarSesionesCamaraOpendata(opciones: { dias?: numbe
       comisiones++;
     }
   };
-  await Promise.all([trabajador(), trabajador(), trabajador(), trabajador()]);
+  await Promise.all([trabajador(), trabajador()]);
   // El año completo cuenta como traído solo si la pasada terminó y trajo sesiones.
   await escribirDoc("registro_indice/opendata_camara", { historicoHecho: !incompleto && sesiones > 0, ultima: new Date().toISOString(), sesiones, errores, ultimoError, desde }).catch(() => undefined);
   return { ok: true, desde, comisiones, sesiones, errores, incompleto, ultimoError };

@@ -173,7 +173,7 @@ async function buscarVideo(t: Trabajo): Promise<string | null> {
 }
 
 /** Gemini sin saldo (prepago agotado o facturación): no es culpa de la sesión, no debe contar como intento. */
-export const esSinCredito = (m?: string) => /HTTP 402|credits are depleted|billing|RESOURCE_EXHAUSTED.*prepay/i.test(String(m || ""));
+export const esSinCredito = (m?: string) => /HTTP 402|prepayment credits are depleted/i.test(String(m || ""));
 const PAUSA_SIN_CREDITO_MS = 60 * 60 * 1000;
 async function pausarPorCredito(motivo: string) {
   await escribirDoc(`${COLA}/_control`, { sinCreditoHasta: new Date(Date.now() + PAUSA_SIN_CREDITO_MS).toISOString(), sinCreditoMotivo: motivo.slice(0, 300) }).catch(() => undefined);

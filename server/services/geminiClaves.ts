@@ -22,5 +22,5 @@ export function apartarClave(k: string) { apartadas.set(k, Date.now() + 60 * 60 
 /** ¿El error indica que esa clave no puede seguir (sin saldo o cuota agotada), y conviene probar con otra? */
 export function esAgotamiento(motivo?: string): boolean {
   const m = String(motivo || "");
-  return /HTTP 402|credits are depleted|prepayment|billing/i.test(m) || /HTTP 429[^|]*(quota|exceeded|RESOURCE_EXHAUSTED|per day)/i.test(m);
+  return /HTTP 402|prepayment credits are depleted/i.test(m) || /HTTP 429[^|]*(exceeded your current quota|RESOURCE_EXHAUSTED|per day)/i.test(m);
 }
