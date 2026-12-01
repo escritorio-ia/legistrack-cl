@@ -909,6 +909,29 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
     }, 1500);
   };
 
+  // Notas del analista desde la ventana de la sesión (antes "Editar Acta" y Bitácora): se guardan igual que antes,
+  // en la sesión completada (Firestore) y en el resumen de la bitácora.
+  const guardarNotasSesion = async (ses: SesionItem, n: { texto: string; acuerdos: string; invitados: string }) => {
+    if (!comision) return;
+    const acuerdosArr = n.acuerdos.split("\n").map(a => a.trim()).filter(Boolean);
+    const updatedSesion: SesionItem = {
+      ...ses, actaTexto: n.texto.trim(), acuerdosTexto: acuerdosArr,
+      acuerdosCount: Math.max(ses.acuerdosCount || 0, acuerdosArr.length), invitados: n.invitados.trim(), completada: true,
+    };
+    const updatedSesiones = comision.sesiones.map(s => s.id === ses.id ? updatedSesion : s);
+    setComision({ ...comision, sesiones: updatedSesiones });
+    try {
+      const k = `completed_sesiones_${comision.id}`;
+      const prev: SesionItem[] = JSON.parse(localStorage.getItem(k) || "[]");
+      localStorage.setItem(k, JSON.stringify([updatedSesion, ...prev.filter(s => s.id !== ses.id)]));
+    } catch { /* sin almacenamiento local */ }
+    await saveSesionCompletadaToFirestore(comision.id, updatedSesion).catch(() => undefined);
+    const nextSummaries = { ...customSummaries };
+    if (n.texto.trim()) nextSummaries[ses.id] = n.texto.trim(); else delete nextSummaries[ses.id];
+    setCustomSummaries(nextSummaries);
+    try { localStorage.setItem(`summaries_${comision.id}`, JSON.stringify(nextSummaries)); } catch { /* idem */ }
+  };
+
   const handleParseRawCitacion = (rawText: string) => {
     if (!rawText.trim()) return;
 
@@ -3274,28 +3297,13 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                       {/* Clean visible Action Buttons */}
                       <div className="flex flex-wrap items-center gap-2 pt-3 border-t border-slate-100">
                         <button
-                          onClick={() => handleOpenSubpageForSession(ses)}
-                          className="flex-1 bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs py-2 px-3 rounded-xl transition-colors cursor-pointer text-center flex items-center justify-center gap-1.5 shadow-xs"
-                        >
-                          <Mic className="w-3.5 h-3.5 text-emerald-200" />
-                          <span>Cédula y Bitácora</span>
-                        </button>
-
-                        <button
-                          onClick={() => handleOpenCompleteSessionModal(ses)}
-                          className="bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold text-xs py-2 px-3 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
-                        >
-                          <Edit2 className="w-3.5 h-3.5 text-slate-950" />
-                          <span>{ses.completada || ses.actaTexto ? "Editar Acta" : "Acta Oficial"}</span>
-                        </button>
-
-                        <button
                           onClick={() => abrirVideoSesion(ses)}
-                          className="bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs py-2 px-3 rounded-xl transition-colors cursor-pointer flex items-center gap-1.5 shadow-xs"
-                          title="Video oficial de la sesión: análisis, transcripción e informe en un solo lugar"
+                          className="flex-1 bg-[#003366] hover:bg-[#002a55] text-white font-bold text-xs py-2 px-3 rounded-xl transition-colors cursor-pointer flex items-center justify-center gap-1.5 shadow-xs"
+                          title="Cédula oficial, informe (con notas del analista y edición) y transcripción del video, en una sola ventana"
                         >
-                          <Video className="w-3.5 h-3.5" />
-                          <span>Video, transcripción e informe</span>
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>Sesión: cédula, informe y transcripción</span>
+                          {(ses.actaTexto || customSummaries[ses.id]) && <span className="ml-1 text-[10px] bg-amber-400 text-slate-950 rounded px-1.5">con notas</span>}
                         </button>
                       </div>
                     </div>
@@ -5034,6 +5042,22 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
           senado={selectedSesionForTranscript.senadoComisionId && selectedSesionForTranscript.senadoSesionId
             ? { comisionId: selectedSesionForTranscript.senadoComisionId, sesionId: selectedSesionForTranscript.senadoSesionId }
             : undefined}
+          cedula={(() => {
+            const ses = selectedSesionForTranscript;
+            const reg = registroComision ? registroDeSesion(registroComision, ses.fecha, ses.hora) : null;
+            const partes = [
+              reg ? <RegistroSesionDetalle key="reg" registro={reg} onAbrirBoletin={(b) => setSelectedProyectoId(b)} /> : null,
+              ses.senadoComisionId && ses.senadoSesionId ? <ResumenSesionOficial key="sen" comisionId={ses.senadoComisionId} sesionId={ses.senadoSesionId} /> : null,
+              !ses.senadoSesionId && String(ses.id).startsWith("ses-cd-hist-") ? <ResumenSesionCamara key="cd" sesion={ses as any} /> : null,
+            ].filter(Boolean);
+            return partes.length ? <>{partes}</> : <p className="text-xs text-slate-500">No hay datos oficiales sincronizados para esta sesión todavía.</p>;
+          })()}
+          notas={{
+            texto: selectedSesionForTranscript.actaTexto || customSummaries[selectedSesionForTranscript.id] || "",
+            acuerdos: (selectedSesionForTranscript.acuerdosTexto || []).join("\n"),
+            invitados: selectedSesionForTranscript.invitados || "",
+          }}
+          onGuardarNotas={(n) => guardarNotasSesion(selectedSesionForTranscript, n)}
         />
       )}
 

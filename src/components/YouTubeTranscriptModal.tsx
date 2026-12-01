@@ -13,7 +13,8 @@ import {
   RefreshCw,
   X,
   Users,
-  Gavel
+  Gavel,
+  Pencil
 } from "lucide-react";
 import { getAnalisisVideoFromFirestore, saveAnalisisVideoToFirestore, getTranscripcionVideoFromFirestore, saveTranscripcionVideoToFirestore, getInformeSesion, saveInformeSesion, boletinesEnTexto, normalizarBoletin } from "../services/firebaseService";
 import { type InformeSesion, informeSesionATexto, normalizarInforme } from "../utils/informeSesion";
@@ -41,8 +42,14 @@ export interface YouTubeTranscriptModalProps {
   /** Sesión del Senado: permite leer la tabla oficial (puntos con su boletín) del registro de senado.cl. */
   senado?: { comisionId: string; sesionId: string };
   /** Pestaña con que se abre la ventana. */
-  vistaInicial?: "informe" | "transcripcion";
+  vistaInicial?: "cedula" | "informe" | "transcripcion";
+  /** Cédula oficial de la sesión (citación, tabla, asistencia, cuenta, acta): solo lectura. */
+  cedula?: React.ReactNode;
+  /** Notas del analista (lo que antes iba en Bitácora y "Editar Acta"). */
+  notas?: NotasAnalista;
+  onGuardarNotas?: (n: NotasAnalista) => Promise<void> | void;
 }
+export interface NotasAnalista { texto: string; acuerdos: string; invitados: string }
 
 interface SegmentoT { segundos: number; orador: string; texto: string }
 interface ParteTranscripcion { disponible: boolean; motivo?: string; parte: number; desde: number; hasta: number | null; segmentos?: SegmentoT[]; aviso?: string }
@@ -141,7 +148,10 @@ export default function YouTubeTranscriptModal({
   tabla,
   boletines,
   senado,
-  vistaInicial = "informe"
+  vistaInicial = "informe",
+  cedula,
+  notas,
+  onGuardarNotas
 }: YouTubeTranscriptModalProps) {
   const cancelado = useRef(false);
 
@@ -168,7 +178,17 @@ export default function YouTubeTranscriptModal({
   );
   const indice = useMemo(() => ({ boletines: boletinesSesion, ...(puntosTabla.length ? { tabla: puntosTabla } : {}) }), [boletinesSesion, puntosTabla]);
 
-  const [vista, setVista] = useState<"informe" | "transcripcion">(vistaInicial);
+  const [vista, setVista] = useState<"cedula" | "informe" | "transcripcion">(vistaInicial);
+  // Notas del analista y edición del informe (lo editado se marca y el original generado se conserva).
+  const [notasLocal, setNotasLocal] = useState<NotasAnalista>(notas || { texto: "", acuerdos: "", invitados: "" });
+  const [editandoNotas, setEditandoNotas] = useState(false);
+  const [guardandoNotas, setGuardandoNotas] = useState(false);
+  const [textoEditado, setTextoEditado] = useState<string | null>(null);
+  const [edicionMeta, setEdicionMeta] = useState<{ editadoEn?: string; editadoPor?: string } | null>(null);
+  const [editandoInforme, setEditandoInforme] = useState(false);
+  const [borrador, setBorrador] = useState("");
+  const [verOriginal, setVerOriginal] = useState(false);
+  useEffect(() => { setNotasLocal(notas || { texto: "", acuerdos: "", invitados: "" }); }, [notas?.texto, notas?.acuerdos, notas?.invitados]);
   const [partesT, setPartesT] = useState<ParteTranscripcion[]>([]);
   const [totalPartesT, setTotalPartesT] = useState<number | null>(null);
   const [estadoT, setEstadoT] = useState<"cargando" | "sin" | "transcribiendo" | "listo" | "error">("cargando");
@@ -210,6 +230,9 @@ export default function YouTubeTranscriptModal({
       setPartesT(previasT);
       setEstadoT(previasT.some(p => p.disponible) ? "listo" : "sin");
       setMensajeT(previasT.length && !guardadoT?.completo ? "La transcripción guardada está incompleta; puede continuarla." : "");
+      setTextoEditado(guardadoI?.textoEditado || null);
+      setEdicionMeta(guardadoI?.textoEditado ? { editadoEn: guardadoI.editadoEn, editadoPor: guardadoI.editadoPor } : null);
+      if (guardadoI?.notasAnalista && !(notas?.texto || notas?.acuerdos || notas?.invitados)) setNotasLocal(guardadoI.notasAnalista);
       if (guardadoI?.informe) { setInforme(normalizarInforme(guardadoI.informe)); setEstadoI("listo"); }
       else { setInforme(null); setEstadoI("sin"); }
     })();
@@ -331,6 +354,32 @@ export default function YouTubeTranscriptModal({
     <div className="h-1.5 bg-slate-800 rounded-full overflow-hidden mt-1"><div className={`h-full ${color} rounded-full transition-all duration-700`} style={{ width: `${pct}%` }} /></div>
   );
 
+  const textoGenerado = informe ? informeSesionATexto(informe, { comision: comisionNombre, fecha: sesionFecha, videoId: id }) : "";
+  const notasTexto = [
+    notasLocal.texto.trim() && notasLocal.texto.trim(),
+    notasLocal.acuerdos.trim() && `Acuerdos anotados por el analista:\n${notasLocal.acuerdos.trim()}`,
+    notasLocal.invitados.trim() && `Invitados / expositores anotados: ${notasLocal.invitados.trim()}`,
+  ].filter(Boolean).join("\n\n");
+  const informeParaCopiar = () => [textoEditado || textoGenerado, notasTexto && `\nNOTAS DEL ANALISTA\n${notasTexto}`].filter(Boolean).join("\n");
+  const guardarNotas = async () => {
+    setGuardandoNotas(true);
+    try {
+      await onGuardarNotas?.(notasLocal);
+      if (id) await saveInformeSesion(id, { notasAnalista: notasLocal, comision: comisionNombre, fecha: sesionFecha });
+      setEditandoNotas(false);
+    } finally { setGuardandoNotas(false); }
+  };
+  const quienEdita = async () => { try { const a = await fetch("/api/auth/estado").then(r => r.json()); return a?.usuario || "analista"; } catch { return "analista"; } };
+  const guardarEdicion = async () => {
+    const meta = { editadoEn: new Date().toISOString(), editadoPor: await quienEdita() };
+    await saveInformeSesion(id, { textoEditado: borrador, ...meta });
+    setTextoEditado(borrador); setEdicionMeta(meta); setEditandoInforme(false); setVerOriginal(false);
+  };
+  const descartarEdicion = async () => {
+    await saveInformeSesion(id, { textoEditado: "", editadoEn: "", editadoPor: "" });
+    setTextoEditado(null); setEdicionMeta(null); setVerOriginal(false);
+  };
+
   if (!isOpen) return null;
 
   return (
@@ -341,7 +390,7 @@ export default function YouTubeTranscriptModal({
             <div className="w-10 h-10 rounded-2xl bg-rose-500/20 text-rose-400 border border-rose-500/30 flex items-center justify-center shrink-0"><Tv className="w-5 h-5" /></div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-[10px] font-black uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded">Video oficial · transcripción · informe</span>
+                <span className="text-[10px] font-black uppercase tracking-wider bg-rose-500/20 text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded">Sesión · cédula · informe · transcripción</span>
                 <span className="text-[11px] text-slate-400 font-mono font-bold">{sesionFecha}</span>
                 {duracion && <span className="text-[11px] text-slate-400 font-mono">Duración {formatoMinuto(duracion)}</span>}
               </div>
@@ -393,15 +442,20 @@ export default function YouTubeTranscriptModal({
           {/* Informe y transcripción */}
           <div className="lg:col-span-7 flex flex-col overflow-hidden">
             <div className="px-4 pt-3 flex items-center gap-1.5" role="tablist">
-              {(["informe", "transcripcion"] as const).map(v => (
+              {((cedula ? ["cedula", "informe", "transcripcion"] : ["informe", "transcripcion"]) as ("cedula" | "informe" | "transcripcion")[]).map(v => (
                 <button key={v} role="tab" aria-selected={vista === v} onClick={() => setVista(v)}
                   className={`text-xs font-bold px-3 py-1.5 rounded-lg cursor-pointer ${vista === v ? "bg-rose-600 text-white" : "bg-slate-800 text-slate-300 hover:bg-slate-700"}`}>
-                  {v === "informe" ? `Informe${informe ? " ✓" : ""}` : `Transcripción${hayTranscripcion ? (transcripcionIncompleta ? " (parcial)" : " ✓") : ""}`}
+                  {v === "cedula" ? "Cédula oficial" : v === "informe" ? `Informe${informe ? " ✓" : ""}${textoEditado ? " · editado" : ""}` : `Transcripción${hayTranscripcion ? (transcripcionIncompleta ? " (parcial)" : " ✓") : ""}`}
                 </button>
               ))}
               <div className="ml-auto flex gap-1.5">
+                {vista === "informe" && informe && !editandoInforme && (
+                  <button onClick={() => { setBorrador(textoEditado || textoGenerado); setEditandoInforme(true); }} className="text-xs font-bold bg-amber-500 hover:bg-amber-400 text-slate-950 px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer">
+                    <Pencil className="w-3.5 h-3.5" /> Editar
+                  </button>
+                )}
                 {vista === "informe" && informe && (
-                  <button onClick={() => copiarTexto("i", informeSesionATexto(informe, { comision: comisionNombre, fecha: sesionFecha, videoId: id }))} className="text-xs font-bold bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer">
+                  <button onClick={() => copiarTexto("i", informeParaCopiar())} className="text-xs font-bold bg-slate-800 hover:bg-slate-700 px-3 py-1.5 rounded-lg flex items-center gap-1.5 cursor-pointer">
                     {copiado === "i" ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} Copiar informe
                   </button>
                 )}
@@ -414,7 +468,7 @@ export default function YouTubeTranscriptModal({
             </div>
 
             {/* Estado del proceso: un solo botón para transcribir y redactar el informe */}
-            {(estadoT !== "cargando") && (!informe || ocupado) && (
+            {vista !== "cedula" && (estadoT !== "cargando") && (!informe || ocupado) && (
               <div className="m-4 bg-slate-950 border border-slate-800 rounded-2xl p-4 space-y-3">
                 <ol className="text-xs space-y-1.5">
                   <li className="flex items-center gap-2">
@@ -446,19 +500,90 @@ export default function YouTubeTranscriptModal({
             )}
             {estadoT === "cargando" && id && <div className="m-4 flex items-center gap-2 text-slate-400 text-sm"><Loader2 className="w-4 h-4 animate-spin" /> Buscando transcripción e informe guardados…</div>}
 
-            {vista === "informe" && informe && (
+            {vista === "cedula" && (
+              <div className="flex-1 overflow-y-auto px-4 pb-4 pt-3 space-y-3 bg-white text-slate-800" id="panel-cedula">
+                <p className="text-[11px] text-slate-500">Datos oficiales de la sesión (citación, tabla, asistencia, cuenta y acta). Solo lectura: no se editan.</p>
+                {cedula}
+              </div>
+            )}
+
+            {vista === "informe" && (
               <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-3" id="panel-informe">
-                <InformeSesionHoja informe={informe} comision={comisionNombre} fecha={sesionFecha} videoId={id} duracion={duracion}
-                  tramos={{ hechos: partesT.filter(p => p.disponible).length, total: totalPartesT }} onMinuto={setInicio} />
-                {!ocupado && (
+                {!informe && estadoT !== "cargando" && !ocupado && (
+                  <p className="text-xs text-slate-500">{id ? "Esta sesión aún no tiene informe." : "Sin video identificado en el canal oficial: no hay transcripción para generar el informe. Puede dejar sus notas abajo."}</p>
+                )}
+
+                {informe && editandoInforme && (
+                  <div className="bg-white text-slate-900 rounded-2xl p-4 space-y-2">
+                    <p className="text-xs font-bold text-amber-700 flex items-center gap-1.5"><Pencil className="w-3.5 h-3.5" /> Editando el informe. El original generado se conserva y se podrá volver a ver.</p>
+                    <textarea value={borrador} onChange={e => setBorrador(e.target.value)} className="w-full min-h-[420px] text-xs leading-relaxed font-mono border border-slate-300 rounded-xl p-3 outline-none focus:border-amber-500" />
+                    <div className="flex justify-end gap-2">
+                      <button onClick={() => setEditandoInforme(false)} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 cursor-pointer">Cancelar</button>
+                      <button onClick={guardarEdicion} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer">Guardar edición</button>
+                    </div>
+                  </div>
+                )}
+
+                {informe && !editandoInforme && textoEditado && !verOriginal && (
+                  <div className="bg-white text-slate-900 rounded-2xl p-5 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300 rounded px-2 py-0.5">Editado por el analista{edicionMeta?.editadoPor ? ` (${edicionMeta.editadoPor})` : ""}{edicionMeta?.editadoEn ? ` · ${new Date(edicionMeta.editadoEn).toLocaleString("es-CL", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : ""}</span>
+                      <div className="flex gap-3 text-[11px] font-bold">
+                        <button onClick={() => setVerOriginal(true)} className="text-blue-700 hover:underline cursor-pointer">Ver original generado</button>
+                        <button onClick={descartarEdicion} className="text-red-700 hover:underline cursor-pointer">Descartar edición</button>
+                      </div>
+                    </div>
+                    <div className="text-xs leading-relaxed whitespace-pre-wrap">{textoEditado}</div>
+                  </div>
+                )}
+
+                {informe && !editandoInforme && (!textoEditado || verOriginal) && (
+                  <>
+                    {textoEditado && (
+                      <div className="flex items-center justify-between text-[11px] bg-slate-800 rounded-lg px-3 py-1.5">
+                        <span className="text-slate-300">Viendo el <b>original generado</b>. Existe una versión editada por el analista.</span>
+                        <button onClick={() => setVerOriginal(false)} className="font-bold text-amber-300 hover:underline cursor-pointer">Ver versión editada</button>
+                      </div>
+                    )}
+                    <InformeSesionHoja informe={informe} comision={comisionNombre} fecha={sesionFecha} videoId={id} duracion={duracion}
+                      tramos={{ hechos: partesT.filter(p => p.disponible).length, total: totalPartesT }} onMinuto={setInicio} />
+                  </>
+                )}
+
+                {/* Notas del analista: lo que antes iba en Bitácora y "Editar Acta", ahora dentro del informe */}
+                <div className="bg-white text-slate-900 rounded-2xl p-4 space-y-2 border-l-4 border-amber-400">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs font-black uppercase tracking-wide text-slate-700">Notas del analista</p>
+                    {!editandoNotas && <button onClick={() => setEditandoNotas(true)} className="text-[11px] font-bold text-amber-700 hover:underline flex items-center gap-1 cursor-pointer"><Pencil className="w-3 h-3" /> {notasTexto ? "Editar notas" : "Agregar notas"}</button>}
+                  </div>
+                  {editandoNotas ? (
+                    <div className="space-y-2">
+                      <label className="block text-[11px] font-bold text-slate-600">Resumen u observaciones
+                        <textarea value={notasLocal.texto} onChange={e => setNotasLocal({ ...notasLocal, texto: e.target.value })} className="mt-1 w-full min-h-[110px] text-xs border border-slate-300 rounded-lg p-2 font-normal outline-none focus:border-amber-500" />
+                      </label>
+                      <label className="block text-[11px] font-bold text-slate-600">Acuerdos (uno por línea)
+                        <textarea value={notasLocal.acuerdos} onChange={e => setNotasLocal({ ...notasLocal, acuerdos: e.target.value })} className="mt-1 w-full min-h-[70px] text-xs border border-slate-300 rounded-lg p-2 font-normal outline-none focus:border-amber-500" />
+                      </label>
+                      <label className="block text-[11px] font-bold text-slate-600">Invitados / expositores
+                        <input value={notasLocal.invitados} onChange={e => setNotasLocal({ ...notasLocal, invitados: e.target.value })} className="mt-1 w-full text-xs border border-slate-300 rounded-lg p-2 font-normal outline-none focus:border-amber-500" />
+                      </label>
+                      <div className="flex justify-end gap-2">
+                        <button onClick={() => { setNotasLocal(notas || { texto: "", acuerdos: "", invitados: "" }); setEditandoNotas(false); }} className="text-xs font-bold px-3 py-1.5 rounded-lg border border-slate-300 hover:bg-slate-100 cursor-pointer">Cancelar</button>
+                        <button onClick={guardarNotas} disabled={guardandoNotas} className="text-xs font-bold px-3 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 cursor-pointer disabled:opacity-50">{guardandoNotas ? "Guardando…" : "Guardar notas"}</button>
+                      </div>
+                    </div>
+                  ) : notasTexto ? (
+                    <div className="text-xs leading-relaxed whitespace-pre-wrap text-slate-800">{notasTexto}</div>
+                  ) : <p className="text-xs text-slate-400 italic">Sin notas del analista.</p>}
+                  <p className="text-[10px] text-slate-400">Escritas por el analista; no son parte del contenido generado ni de los documentos oficiales.</p>
+                </div>
+
+                {informe && !ocupado && !editandoInforme && (
                   <div className="flex justify-end">
                     <button onClick={crearInforme} className="text-[11px] font-bold text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"><RefreshCw className="w-3 h-3" /> Regenerar informe</button>
                   </div>
                 )}
               </div>
-            )}
-            {vista === "informe" && !informe && estadoT !== "cargando" && !ocupado && (
-              <p className="px-4 text-xs text-slate-500">Esta sesión aún no tiene informe.</p>
             )}
 
             {vista === "transcripcion" && (
