@@ -424,6 +424,15 @@ apiRouter.get("/proyecto/:id", async (req: Request, res: Response) => {
 // fabricado que se usaba antes. Requiere que exista un informe .docx real
 // para la comisión pedida; si no existe, se informa explícitamente en vez de
 // simular contenido.
+// Informe de sesión desde el acta oficial (sin video).
+apiRouter.post("/sesion/informe-acta", async (req: Request, res: Response) => {
+  try {
+    const { generarInformeDesdeActa } = await import("../services/informeSesionService");
+    const b = req.body || {};
+    res.json(await generarInformeDesdeActa({ comision: String(b.comision || ""), fecha: String(b.fecha || ""), hora: b.hora ? String(b.hora) : undefined, tabla: Array.isArray(b.tabla) ? b.tabla.map(String) : [], boletines: Array.isArray(b.boletines) ? b.boletines.map(String) : [] }));
+  } catch (err: any) { res.json({ disponible: false, motivo: err?.message || String(err) }); }
+});
+
 // Inventario de datos cargados (conteos y detalle por comisión).
 apiRouter.get("/inventario", async (req: Request, res: Response) => {
   try { const { inventarioDatos } = await import("../services/inventarioService"); res.json(await inventarioDatos(req.query.forzar === "1")); }

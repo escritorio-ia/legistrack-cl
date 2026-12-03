@@ -212,6 +212,23 @@ export default function YouTubeTranscriptModal({
 
   const id = videoId || (videoUrl.match(/(?:v=|\/embed\/|youtu\.be\/|\/live\/)([\w-]{11})/) || [])[1] || "";
 
+  // Clave con que se guarda el informe: el video si lo hay; si no, la sesión (informe desde el acta oficial).
+  const claveInforme = id || (comisionNombre && sesionFecha ? `acta-${comisionNombre.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 80)}-${sesionFecha.replace(/[^0-9a-z-]/gi, "-")}` : "");
+  // Sin video: solo se busca el informe guardado (hecho desde el acta).
+  useEffect(() => {
+    if (!isOpen || id || !claveInforme) return;
+    let vigente = true;
+    getInformeSesion(claveInforme).then((g) => {
+      if (!vigente) return;
+      setEstadoT("sin");
+      setTextoEditado(g?.textoEditado || null);
+      setEdicionMeta(g?.textoEditado ? { editadoEn: g.editadoEn, editadoPor: g.editadoPor } : null);
+      if (g?.notasAnalista && !(notas?.texto || notas?.acuerdos || notas?.invitados)) setNotasLocal(g.notasAnalista);
+      if (g?.informe) { setInforme(normalizarInforme(g.informe)); setEstadoI("listo"); } else { setInforme(null); setEstadoI("sin"); }
+    });
+    return () => { vigente = false; };
+  }, [isOpen, id, claveInforme]);
+
   // Transcripción e informe guardados, y duración del video.
   useEffect(() => {
     if (!isOpen || !id) return;
@@ -314,6 +331,20 @@ export default function YouTubeTranscriptModal({
   };
 
   const transcripcionIncompleta = partesT.filter(p => p.disponible).length < (totalPartesT || 1);
+  // Informe desde el acta oficial (sin transcripción): mismo formato, sin minutos, verificado contra el acta.
+  const [mensajeActa, setMensajeActa] = useState("");
+  const crearInformeActa = async () => {
+    setEstadoI("generando"); setMensajeActa(""); setMensajeI("");
+    setAvanceI({ inicio: Date.now(), esperado: 60_000 });
+    try {
+      const r = await fetch("/api/sesion/informe-acta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ comision: comisionNombre, fecha: sesionFecha, tabla: puntosTabla, boletines: indice.boletines }) }).then(x => x.json());
+      if (!r?.disponible) { setEstadoI(informe ? "listo" : "error"); setMensajeActa(r?.motivo || "No se pudo generar el informe desde el acta."); return; }
+      setInforme(normalizarInforme(r.informe)); setEstadoI("listo");
+      await saveInformeSesion(claveInforme, { informe: r.informe, ...metaGuardado() });
+    } catch { setEstadoI(informe ? "listo" : "error"); setMensajeActa("No fue posible consultar el servidor."); }
+    finally { setAvanceI(null); }
+  };
+
   const crearInforme = async () => {
     if (!transcripcionIncompleta) return generarInforme(partesT, true);
     const r = await transcribir();
@@ -365,18 +396,18 @@ export default function YouTubeTranscriptModal({
     setGuardandoNotas(true);
     try {
       await onGuardarNotas?.(notasLocal);
-      if (id) await saveInformeSesion(id, { notasAnalista: notasLocal, comision: comisionNombre, fecha: sesionFecha });
+      if (claveInforme) await saveInformeSesion(claveInforme, { notasAnalista: notasLocal, comision: comisionNombre, fecha: sesionFecha });
       setEditandoNotas(false);
     } finally { setGuardandoNotas(false); }
   };
   const quienEdita = async () => { try { const a = await fetch("/api/auth/estado").then(r => r.json()); return a?.usuario || "analista"; } catch { return "analista"; } };
   const guardarEdicion = async () => {
     const meta = { editadoEn: new Date().toISOString(), editadoPor: await quienEdita() };
-    await saveInformeSesion(id, { textoEditado: borrador, ...meta });
+    await saveInformeSesion(claveInforme, { textoEditado: borrador, ...meta });
     setTextoEditado(borrador); setEdicionMeta(meta); setEditandoInforme(false); setVerOriginal(false);
   };
   const descartarEdicion = async () => {
-    await saveInformeSesion(id, { textoEditado: "", editadoEn: "", editadoPor: "" });
+    await saveInformeSesion(claveInforme, { textoEditado: "", editadoEn: "", editadoPor: "" });
     setTextoEditado(null); setEdicionMeta(null); setVerOriginal(false);
   };
 
@@ -484,6 +515,7 @@ export default function YouTubeTranscriptModal({
                     </span>
                   </li>
                 </ol>
+                {mensajeActa && <p className="text-xs text-amber-300 flex items-center gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0" /> {mensajeActa}</p>}
                 {(mensajeT || mensajeI) && <p className="text-xs text-amber-300 flex items-center gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0" /> {estadoI === "generando" || estadoI === "error" ? mensajeI : mensajeT}</p>}
                 {!ocupado && (
                   <div className="flex flex-wrap gap-2">
@@ -493,6 +525,9 @@ export default function YouTubeTranscriptModal({
                     {hayTranscripcion && transcripcionIncompleta && (
                       <button onClick={() => generarInforme(partesT, false)} className="bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold px-3 py-2 rounded-xl cursor-pointer">Informe con lo transcrito hasta ahora</button>
                     )}
+                    <button onClick={crearInformeActa} className="bg-emerald-700 hover:bg-emerald-600 text-white text-xs font-bold px-3 py-2 rounded-xl inline-flex items-center gap-1.5 cursor-pointer" title="Sin transcribir el video: usa el acta oficial de la sesión (Cámara), si ya está guardada">
+                      <Sparkles className="w-3.5 h-3.5" /> Generar desde el acta oficial
+                    </button>
                   </div>
                 )}
                 <p className="text-[10px] text-slate-500">Se guarda para todos los usuarios y queda ligado a los boletines de la tabla.</p>
@@ -510,7 +545,7 @@ export default function YouTubeTranscriptModal({
             {vista === "informe" && (
               <div className="flex-1 overflow-y-auto px-4 pb-4 space-y-3" id="panel-informe">
                 {!informe && estadoT !== "cargando" && !ocupado && (
-                  <p className="text-xs text-slate-500">{id ? "Esta sesión aún no tiene informe." : "Sin video identificado en el canal oficial: no hay transcripción para generar el informe. Puede dejar sus notas abajo."}</p>
+                  <p className="text-xs text-slate-500">{id ? "Esta sesión aún no tiene informe." : "Sin video identificado en el canal oficial. Puede generar el informe desde el acta oficial (botón de arriba) y dejar sus notas abajo."}</p>
                 )}
 
                 {informe && editandoInforme && (
@@ -580,7 +615,7 @@ export default function YouTubeTranscriptModal({
 
                 {informe && !ocupado && !editandoInforme && (
                   <div className="flex justify-end">
-                    <button onClick={crearInforme} className="text-[11px] font-bold text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"><RefreshCw className="w-3 h-3" /> Regenerar informe</button>
+                    <button onClick={informe.fuenteInforme === "acta" ? crearInformeActa : crearInforme} className="text-[11px] font-bold text-slate-300 hover:text-white flex items-center gap-1 cursor-pointer"><RefreshCw className="w-3 h-3" /> Regenerar informe{informe.fuenteInforme === "acta" ? " desde el acta" : ""}</button>
                   </div>
                 )}
               </div>

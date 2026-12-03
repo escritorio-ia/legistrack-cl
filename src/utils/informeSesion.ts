@@ -34,7 +34,7 @@ export interface IntervencionInforme {
   cargo: string;
   institucion: string;
   categoria: CategoriaInterviniente;
-  segundos: number;
+  segundos: number | null;   // null en informes hechos desde el acta oficial (sin video)
   parrafos: string[];   // relato en tercera persona, estilo informe de comisión
 }
 
@@ -66,15 +66,18 @@ export interface InformeSesion {
     acuerdos: { texto: string; segundos: number | null; fuente?: FuenteDato }[];
     votaciones: { texto: string; resultado: string; segundos: number | null; fuente?: FuenteDato }[];
   }[];
-  compromisos: { texto: string; responsable: string; segundos: number }[];
+  compromisos: { texto: string; responsable: string; segundos: number | null }[];
   pendientes: string[];
   parcial: boolean;
   descartados: number;
   modelo?: string;
   generado?: string;
+  /** "acta": redactado desde el acta oficial de la sesión (sin transcripción ni minutos). */
+  fuenteInforme?: "transcripcion" | "acta";
 }
 
-export function formatoMinutoInforme(seg: number): string {
+export function formatoMinutoInforme(seg: number | null): string {
+  if (seg === null || seg === undefined || !isFinite(seg)) return "acta";
   const s = Math.max(0, Math.round(seg));
   const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
   return h ? `${h}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${m}:${String(r).padStart(2, "0")}`;
@@ -127,11 +130,20 @@ export function respaldadoPorOficial(texto: string, corpus: string): boolean {
   return palabras.filter((w) => c.has(w)).length / palabras.length >= 0.5;
 }
 
-export function validarInforme(raw: any, segmentos: SegmentoInforme[], boletinesTabla: string[], parcial: boolean, oficial?: ResultadoOficialSesion | null): InformeSesion {
+/** ¿Qué parte de las palabras significativas del texto aparece en el corpus? (0 a 1) */
+function cobertura(texto: string, corpus: string): number {
+  if (!corpus) return 0;
+  const c = new Set(norm(corpus).split(" "));
+  const palabras = norm(texto).split(" ").filter((w) => w.length > 3);
+  return palabras.length ? palabras.filter((w) => c.has(w)).length / palabras.length : 0;
+}
+
+export function validarInforme(raw: any, segmentos: SegmentoInforme[], boletinesTabla: string[], parcial: boolean, oficial?: ResultadoOficialSesion | null, modo: "transcripcion" | "acta" = "transcripcion"): InformeSesion {
   const corpus = textoOficial(oficial);
+  const desdeActa = modo === "acta";
   const tiempos = segmentos.map((g) => g.segundos).sort((a, b) => a - b);
   const oradores = Array.from(new Set(segmentos.map((g) => norm(g.orador)).filter((o) => o && !/no identificad/.test(o))));
-  const permitidos = new Set([...boletinesTabla.map(normalizarBoletin), ...boletinesEnTexto(segmentos.map((g) => g.texto).join(" "))].filter(Boolean));
+  const permitidos = new Set([...boletinesTabla.map(normalizarBoletin), ...boletinesEnTexto(desdeActa ? corpus : segmentos.map((g) => g.texto).join(" "))].filter(Boolean));
   let descartados = 0;
   const minutoValido = (v: unknown): number | null => {
     const s = minutoASegundos(v);
@@ -141,6 +153,8 @@ export function validarInforme(raw: any, segmentos: SegmentoInforme[], boletines
   const oradorValido = (o: string) => {
     const n = norm(o);
     if (!n) return false;
+    // Desde el acta: el nombre (sus palabras de más de 3 letras) debe aparecer en el acta oficial.
+    if (desdeActa) { const ps = n.split(" ").filter((w) => w.length > 3 && !/^(senor|senora|honorable|diputado|diputada|senador|senadora)$/.test(w)); return ps.length > 0 && cobertura(ps.join(" "), corpus) >= 0.99; }
     return oradores.some((x) => x === n || x.includes(n) || n.includes(x));
   };
   const txt = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
@@ -154,23 +168,25 @@ export function validarInforme(raw: any, segmentos: SegmentoInforme[], boletines
     estado: txt(p?.estado),
     sintesis: txt(p?.sintesis),
     intervenciones: filtrar(lista(p?.intervenciones), (i): IntervencionInforme | null => {
-      const s = minutoValido(i?.minuto ?? i?.segundos);
+      const s = desdeActa ? null : minutoValido(i?.minuto ?? i?.segundos);
       const parrafos = (lista(i?.parrafos).length ? lista(i.parrafos) : [i?.postura]).map(txt).filter(Boolean);
-      if (s === null || !oradorValido(i?.orador) || parrafos.length === 0) return null;
+      if ((!desdeActa && s === null) || !oradorValido(i?.orador) || parrafos.length === 0) return null;
+      // Desde el acta: lo que se le atribuye debe estar, en buena parte, en el acta (no se aceptan dichos inventados).
+      if (desdeActa && cobertura(parrafos.join(" "), corpus) < 0.6) return null;
       const orador = txt(i.orador), cargo = txt(i?.cargo), institucion = txt(i?.institucion);
       return { orador, cargo, institucion, categoria: categoriaFinal(i?.categoria, orador, cargo, institucion), segundos: s, parrafos };
-    }).sort((a, b) => a.segundos - b.segundos),
+    }).sort((a, b) => (a.segundos ?? 0) - (b.segundos ?? 0)),
     // Acuerdos y votaciones: de la transcripción (con minuto que exista) o del registro oficial de la comisión
     // (sin minuto, solo si su texto está en ese registro).
     acuerdos: filtrar(lista(p?.acuerdos).filter((a) => !esProrroga(`${a?.texto ?? ""}`)), (a) => {
       const t = txt(a?.texto); if (!t) return null;
-      if (String(a?.fuente) === "oficial") return respaldadoPorOficial(t, corpus) ? { texto: t, segundos: null, fuente: "oficial" as const } : null;
+      if (desdeActa || String(a?.fuente) === "oficial") return respaldadoPorOficial(t, corpus) ? { texto: t, segundos: null, fuente: "oficial" as const } : null;
       const s = minutoValido(a?.minuto ?? a?.segundos); return s !== null ? { texto: t, segundos: s, fuente: "transcripcion" as const } : null;
     }),
     votaciones: filtrar(lista(p?.votaciones).filter((v) => !esProrroga(`${v?.texto ?? ""}`)), (v) => {
       const t = txt(v?.texto); if (!t) return null;
       const resultado = txt(v?.resultado) || "No informado";
-      if (String(v?.fuente) === "oficial") return respaldadoPorOficial(`${t} ${resultado}`, corpus) ? { texto: t, resultado, segundos: null, fuente: "oficial" as const } : null;
+      if (desdeActa || String(v?.fuente) === "oficial") return respaldadoPorOficial(`${t} ${resultado}`, corpus) ? { texto: t, resultado, segundos: null, fuente: "oficial" as const } : null;
       const s = minutoValido(v?.minuto ?? v?.segundos); return s !== null ? { texto: t, resultado, segundos: s, fuente: "transcripcion" as const } : null;
     }),
   })).filter((p) => p.sintesis || p.intervenciones.length || p.acuerdos.length || p.votaciones.length)
@@ -182,10 +198,14 @@ export function validarInforme(raw: any, segmentos: SegmentoInforme[], boletines
     resumen: txt(raw?.resumen),
     sintesis: lista(raw?.sintesis).map(txt).filter(Boolean).slice(0, 6),
     puntos,
-    compromisos: filtrar(lista(raw?.compromisos), (c) => { const s = minutoValido(c?.minuto ?? c?.segundos); return s !== null && txt(c?.texto) ? { texto: txt(c.texto), responsable: txt(c?.responsable) || "No informado", segundos: s } : null; }),
+    compromisos: filtrar(lista(raw?.compromisos), (c) => {
+      if (desdeActa) return txt(c?.texto) && respaldadoPorOficial(txt(c.texto), corpus) ? { texto: txt(c.texto), responsable: txt(c?.responsable) || "No informado", segundos: null } : null;
+      const s = minutoValido(c?.minuto ?? c?.segundos); return s !== null && txt(c?.texto) ? { texto: txt(c.texto), responsable: txt(c?.responsable) || "No informado", segundos: s } : null;
+    }),
     pendientes: lista(raw?.pendientes).map(txt).filter(Boolean),
     parcial,
     descartados,
+    fuenteInforme: desdeActa ? "acta" : "transcripcion",
   };
 }
 
@@ -202,13 +222,14 @@ export function normalizarInforme(inf: any): InformeSesion {
       intervenciones: lista(p?.intervenciones).map((i: any) => ({
         orador: String(i?.orador || ""), cargo: String(i?.cargo || ""), institucion: String(i?.institucion || ""),
         categoria: categoriaFinal(i?.categoria, String(i?.orador || ""), String(i?.cargo || ""), String(i?.institucion || "")),
-        segundos: Number(i?.segundos) || 0, parrafos: lista(i?.parrafos).length ? lista(i.parrafos) : [String(i?.postura || "")].filter(Boolean),
+        segundos: i?.segundos === null || i?.segundos === undefined && inf?.fuenteInforme === "acta" ? null : Number(i?.segundos) || 0, parrafos: lista(i?.parrafos).length ? lista(i.parrafos) : [String(i?.postura || "")].filter(Boolean),
       })),
       acuerdos: lista(p?.acuerdos).filter((a: any) => !esProrroga(String(a?.texto || ""))),
       votaciones: lista(p?.votaciones).filter((v: any) => !esProrroga(String(v?.texto || ""))),
     })),
     compromisos: lista(inf?.compromisos), pendientes: lista(inf?.pendientes),
     parcial: !!inf?.parcial, descartados: Number(inf?.descartados) || 0, modelo: inf?.modelo, generado: inf?.generado,
+    fuenteInforme: inf?.fuenteInforme === "acta" ? "acta" : "transcripcion",
   };
 }
 
@@ -218,8 +239,8 @@ export function intervinientes(inf: InformeSesion): { orador: string; cargo: str
   for (const p of inf.puntos) for (const i of p.intervenciones) {
     const k = norm(i.orador);
     const e = m.get(k);
-    if (e) { e.veces++; e.primera = Math.min(e.primera, i.segundos); if (!e.cargo) e.cargo = i.cargo; if (!e.institucion) e.institucion = i.institucion; if (e.categoria === "ND") e.categoria = i.categoria; }
-    else m.set(k, { orador: i.orador, cargo: i.cargo, institucion: i.institucion, categoria: i.categoria, primera: i.segundos, veces: 1 });
+    if (e) { e.veces++; e.primera = Math.min(e.primera, i.segundos ?? Infinity); if (!e.cargo) e.cargo = i.cargo; if (!e.institucion) e.institucion = i.institucion; if (e.categoria === "ND") e.categoria = i.categoria; }
+    else m.set(k, { orador: i.orador, cargo: i.cargo, institucion: i.institucion, categoria: i.categoria, primera: i.segundos ?? Infinity, veces: 1 });
   }
   return Array.from(m.values()).sort((a, b) => a.primera - b.primera);
 }
@@ -244,7 +265,7 @@ export function informeSesionATexto(inf: InformeSesion, meta: { comision: string
   for (const p of inf.puntos) {
     L.push("", `${p.numero ? `PUNTO ${p.numero}. ` : "FUERA DE TABLA. "}${p.titulo}${p.boletines.length ? ` (Boletín N° ${p.boletines.join(", ")})` : ""}`);
     if (p.sintesis) L.push(p.sintesis);
-    const bloque = (lista: IntervencionInforme[]) => lista.sort((a, b) => a.segundos - b.segundos).forEach((i) => L.push("", `${presentacion(i)} ${i.parrafos.join("\n")} [${formatoMinutoInforme(i.segundos)}]`));
+    const bloque = (lista: IntervencionInforme[]) => lista.sort((a, b) => (a.segundos ?? 0) - (b.segundos ?? 0)).forEach((i) => L.push("", `${presentacion(i)} ${i.parrafos.join("\n")} [${formatoMinutoInforme(i.segundos)}]`));
     const expos = p.intervenciones.filter((i) => i.categoria !== "PARL" && i.categoria !== "SEC");
     const parls = p.intervenciones.filter((i) => i.categoria === "PARL" || i.categoria === "SEC");
     if (expos.length) { L.push("", "Exposiciones"); bloque([...expos]); }

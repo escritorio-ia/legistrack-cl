@@ -509,6 +509,14 @@ async function generarContenidoUniversalIAInterno(prompt: string, maxTokens: num
   attempts?.push({ provider: claudeRes.provider, configured: claudeRes.configured, error: claudeRes.error });
   if (claudeRes.text) return claudeRes.text;
 
+  // OpenAI (si hay OPENAI_API_KEY), con su tope diario de consultas.
+  const { openaiTexto, openaiConfigurado } = await import("./openaiService");
+  if (openaiConfigurado()) {
+    const o = await openaiTexto(prompt, maxTokens).catch((e: any) => ({ ok: false as const, motivo: e?.message || String(e) }));
+    attempts?.push({ provider: "openai", configured: true, error: o.ok ? undefined : (o as any).motivo });
+    if (o.ok) return o.texto;
+  } else attempts?.push({ provider: "openai", configured: false });
+
   // Último recurso: la clave gratuita de Gemini reservada para videos (otro proyecto
   // de Google, con su propia cuota). Solo se usa si todo lo anterior falló.
   const respaldo = await intentarGeminiRespaldo(prompt, maxTokens);

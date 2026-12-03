@@ -17,8 +17,9 @@ export default function InformeSesionHoja({ informe, comision, fecha, videoId, d
     ...p.votaciones.map((v) => ({ p, texto: v.texto, resultado: v.resultado, s: v.segundos })),
     ...p.acuerdos.map((a) => ({ p, texto: a.texto, resultado: "Acordado", s: a.segundos })),
   ]).sort((a, b) => (a.s ?? 1e9) - (b.s ?? 1e9));
+  const desdeActa = informe.fuenteInforme === "acta";
   const Min = ({ s }: { s: number | null }) => s === null
-    ? <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-1 whitespace-nowrap" title="Tomado del registro oficial de la comisión">Resultado oficial</span>
+    ? <span className="text-[10px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-1 whitespace-nowrap" title={desdeActa ? "Tomado del acta oficial de la sesión" : "Tomado del registro oficial de la comisión"}>{desdeActa ? "Acta oficial" : "Resultado oficial"}</span>
     : <button type="button" onClick={() => onMinuto?.(s)} className="font-mono text-[11px] font-semibold text-[#a4243b] hover:underline cursor-pointer whitespace-nowrap" title="Ver en el video">{formatoMinutoInforme(s)}</button>;
   const Chip = ({ b }: { b: string }) => <span className="inline-block font-mono text-[11px] font-bold text-[#0b3a6e] bg-[#e8f0fb] border border-[#c7d8f0] rounded px-1.5">{b}</span>;
   const H2 = ({ n, t }: { n: string; t: string }) => <h2 className="font-serif text-[15px] font-bold text-[#0b3a6e] mt-7 mb-2.5 pb-1 border-b border-slate-200"><span className="font-sans text-xs text-slate-500 mr-1.5">{n}</span>{t}</h2>;
@@ -32,13 +33,13 @@ export default function InformeSesionHoja({ informe, comision, fecha, videoId, d
           <h1 className="font-serif text-xl font-bold text-[#0b3a6e] leading-tight mt-0.5">{comision || "Comisión no informada"}</h1>
           <p className="text-[13px] text-slate-500">{fecha || "Fecha no informada"}</p>
         </div>
-        <span className="text-[11px] font-bold text-[#0b3a6e] border-[1.5px] border-[#0b3a6e] rounded px-2 py-1 whitespace-nowrap">Basado en transcripción</span>
+        <span className="text-[11px] font-bold text-[#0b3a6e] border-[1.5px] border-[#0b3a6e] rounded px-2 py-1 whitespace-nowrap">{desdeActa ? "Basado en el acta oficial" : "Basado en transcripción"}</span>
       </header>
 
       <H2 n="I." t="Ficha de la sesión" />
       <table className="w-full text-[13px]"><tbody>
         <tr className="border-b border-slate-100"><td className="py-1.5 pr-3 w-40 text-slate-500 font-semibold align-top">Boletines tratados</td><td className="py-1.5 flex flex-wrap gap-1">{boletines.length ? boletines.map((b) => <Chip key={b} b={b} />) : "No informado"}</td></tr>
-        <tr className="border-b border-slate-100"><td className="py-1.5 pr-3 text-slate-500 font-semibold">Video</td><td className="py-1.5">{duracion ? `${formatoMinutoInforme(duracion)} · ` : ""}{tramos ? `transcripción ${tramos.total && tramos.hechos >= tramos.total ? "completa" : "parcial"} (${tramos.hechos} de ${tramos.total ?? "?"} tramos)` : ""}</td></tr>
+        <tr className="border-b border-slate-100"><td className="py-1.5 pr-3 text-slate-500 font-semibold">{desdeActa ? "Fuente" : "Video"}</td><td className="py-1.5">{desdeActa ? "Acta oficial de la sesión (sin transcripción del video)" : ""}{!desdeActa && duracion ? `${formatoMinutoInforme(duracion)} · ` : ""}{tramos ? `transcripción ${tramos.total && tramos.hechos >= tramos.total ? "completa" : "parcial"} (${tramos.hechos} de ${tramos.total ?? "?"} tramos)` : ""}</td></tr>
         <tr className="border-b border-slate-100">
           <td className="py-1.5 pr-3 text-slate-500 font-semibold align-top">Expositores</td>
           <td className="py-1.5">
@@ -75,7 +76,7 @@ export default function InformeSesionHoja({ informe, comision, fecha, videoId, d
       {!informe.resumen && informe.sintesis.length === 0 && <p className="text-slate-500">No informado.</p>}
 
       <H2 n="III." t="Acuerdos y votaciones" />
-      {votos.length === 0 ? <p className="text-slate-500">No se registran acuerdos ni votaciones en la transcripción.</p> : (
+      {votos.length === 0 ? <p className="text-slate-500">No se registran acuerdos ni votaciones {desdeActa ? "en el acta" : "en la transcripción"}.</p> : (
         <table className="w-full text-[13px]">
           <thead><tr className="bg-[#f3f6fa] text-slate-500 text-[11px] uppercase tracking-wide"><th className="text-left p-2">Punto</th><th className="text-left p-2">Acuerdo o votación</th><th className="text-left p-2">Resultado</th><th className="text-left p-2">Min.</th></tr></thead>
           <tbody>{votos.map((v, i) => (
@@ -89,8 +90,8 @@ export default function InformeSesionHoja({ informe, comision, fecha, videoId, d
       {informe.puntos.map((p, k) => {
         // Orden de cada tema: primero lo que expusieron los expositores; al final, lo que señalaron los parlamentarios;
         // y cierra con los acuerdos y votaciones del punto.
-        const expos = p.intervenciones.filter((i) => i.categoria !== "PARL" && i.categoria !== "SEC").sort((a, b) => a.segundos - b.segundos);
-        const parls = p.intervenciones.filter((i) => i.categoria === "PARL" || i.categoria === "SEC").sort((a, b) => a.segundos - b.segundos);
+        const expos = p.intervenciones.filter((i) => i.categoria !== "PARL" && i.categoria !== "SEC").sort((a, b) => (a.segundos ?? 0) - (b.segundos ?? 0));
+        const parls = p.intervenciones.filter((i) => i.categoria === "PARL" || i.categoria === "SEC").sort((a, b) => (a.segundos ?? 0) - (b.segundos ?? 0));
         const Interv = ({ i }: { i: IntervencionInforme }) => (
           <div className="mb-3">
             {i.parrafos.map((par, n) => (
@@ -131,8 +132,10 @@ export default function InformeSesionHoja({ informe, comision, fecha, videoId, d
       {informe.pendientes.length > 0 && <><p className="font-semibold text-[13px]">Temas pendientes</p><ul className="list-disc pl-5">{informe.pendientes.map((t, i) => <li key={i}>{t}</li>)}</ul></>}
 
       <footer className="mt-7 pt-2.5 border-t border-slate-200 text-[11px] text-slate-500">
-        Informe generado con IA a partir de la transcripción automática del video oficial{informe.oficial ? " y del registro oficial de la comisión" : ""}{informe.parcial ? " (transcripción incompleta)" : ""}. No es un acta ni un documento oficial. Cada minuto lleva al video para verificar.
-        {informe.descartados > 0 ? ` Se descartaron ${informe.descartados} elemento(s) que no se pudieron ubicar en la transcripción.` : ""}
+        {desdeActa
+          ? <>Informe generado con IA a partir del acta oficial de la sesión. No reemplaza al acta: cada dato se verificó contra su texto.{informe.descartados > 0 ? ` Se descartaron ${informe.descartados} elemento(s) que no se pudieron ubicar en el acta.` : ""}</>
+          : <>Informe generado con IA a partir de la transcripción automática del video oficial{informe.oficial ? " y del registro oficial de la comisión" : ""}{informe.parcial ? " (transcripción incompleta)" : ""}. No es un acta ni un documento oficial. Cada minuto lleva al video para verificar.
+        {informe.descartados > 0 ? ` Se descartaron ${informe.descartados} elemento(s) que no se pudieron ubicar en la transcripción.` : ""}</>}
       </footer>
     </article>
   );
