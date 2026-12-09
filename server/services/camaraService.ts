@@ -172,7 +172,7 @@ export function parsearCitacionesCamaraHtml(html: string): { porDia: any[]; porC
 // que sobrevivan reinicios (y en Vercel, entre instancias).
 // ---------------------------------------------------------------------------
 const FS_PROYECTO = process.env.VITE_FIREBASE_PROJECT_ID || "legistrack-d75bc";
-const FS_KEY = process.env.VITE_FIREBASE_API_KEY || "AIzaSyAZvd-S6AmPpV05UYEkRRULgDezD7mAkaE";
+const FS_KEY = process.env.VITE_FIREBASE_API_KEY || "";
 const FS_DOC = (id: string) => `https://firestore.googleapis.com/v1/projects/${FS_PROYECTO}/databases/(default)/documents/citaciones_camara/${id}?key=${FS_KEY}`;
 
 interface SemanaImportada { semana: string; importadoEn: string; datos: { porDia: any[]; porComision: Record<string, any[]>; todas: any[] } }

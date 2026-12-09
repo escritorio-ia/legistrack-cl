@@ -1,0 +1,78 @@
+// Credencial privada de Google (cuenta de servicio de Firebase) para que el servidor lea y escriba en Firestore
+// con las reglas cerradas, y para entregar al navegador un pase temporal (custom token) solo después del ingreso.
+// La cuenta de servicio va SOLO en Vercel: variable FIREBASE_SERVICE_ACCOUNT con el JSON completo (o en base64).
+// Sin ella todo sigue funcionando como antes (con la clave pública), para poder desplegar antes de cerrar las reglas.
+import crypto from "crypto";
+
+interface CuentaServicio { client_email: string; private_key: string; project_id?: string; token_uri?: string }
+let cuentaCache: CuentaServicio | null | undefined;
+export function cuentaServicio(): CuentaServicio | null {
+  if (cuentaCache !== undefined) return cuentaCache;
+  const crudo = String(process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
+  if (!crudo) return (cuentaCache = null);
+  try {
+    const texto = crudo.startsWith("{") ? crudo : Buffer.from(crudo, "base64").toString("utf8");
+    const c = JSON.parse(texto);
+    if (!c.client_email || !c.private_key) return (cuentaCache = null);
+    c.private_key = String(c.private_key).replace(/\\n/g, "\n");
+    return (cuentaCache = c);
+  } catch { return (cuentaCache = null); }
+}
+
+const b64url = (x: Buffer | string) => Buffer.from(x).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+function firmar(payload: Record<string, any>, c: CuentaServicio): string {
+  const cabecera = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const cuerpo = b64url(JSON.stringify(payload));
+  const firma = crypto.createSign("RSA-SHA256").update(`${cabecera}.${cuerpo}`).sign(c.private_key);
+  return `${cabecera}.${cuerpo}.${b64url(firma)}`;
+}
+
+/** Token de acceso OAuth (1 hora) para Firestore, con la cuenta de servicio. */
+let accesoCache: { token: string; hasta: number } | null = null;
+export async function tokenAcceso(): Promise<string | null> {
+  const c = cuentaServicio();
+  if (!c) return null;
+  if (accesoCache && accesoCache.hasta > Date.now() + 60_000) return accesoCache.token;
+  const ahora = Math.floor(Date.now() / 1000);
+  const aud = c.token_uri || "https://oauth2.googleapis.com/token";
+  const jwt = firmar({ iss: c.client_email, scope: "https://www.googleapis.com/auth/datastore", aud, iat: ahora, exp: ahora + 3600 }, c);
+  const r = await fetchOriginal(aud, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: `grant_type=${encodeURIComponent("urn:ietf:params:oauth:grant-type:jwt-bearer")}&assertion=${jwt}` });
+  if (!r.ok) throw new Error(`No se pudo obtener el acceso de Google con la cuenta de servicio (HTTP ${r.status}).`);
+  const d: any = await r.json();
+  accesoCache = { token: d.access_token, hasta: Date.now() + (Number(d.expires_in) || 3600) * 1000 };
+  return accesoCache.token;
+}
+
+/** Pase temporal (1 hora) para que el navegador entre a Firestore tras ingresar a la app. */
+export function tokenNavegador(uid: string): string | null {
+  const c = cuentaServicio();
+  if (!c) return null;
+  const ahora = Math.floor(Date.now() / 1000);
+  return firmar({
+    iss: c.client_email, sub: c.client_email, aud: "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",
+    iat: ahora, exp: ahora + 3600, uid: String(uid || "usuario").replace(/[^\w.@-]/g, "").slice(0, 120) || "usuario", claims: { app: "legislacion" },
+  }, c);
+}
+
+// Todas las consultas del servidor a Firestore (REST) pasan por aquí: si hay cuenta de servicio, se quitan la clave
+// pública y se agrega la credencial privada. Así funciona en todos los servicios sin tocar cada consulta.
+const fetchOriginal: typeof fetch = globalThis.fetch.bind(globalThis);
+let instalado = false;
+export function instalarCredencialFirestore() {
+  if (instalado) return;
+  instalado = true;
+  globalThis.fetch = (async (entrada: any, init?: RequestInit) => {
+    const url = typeof entrada === "string" ? entrada : entrada instanceof URL ? entrada.href : entrada?.url;
+    if (typeof url === "string" && url.startsWith("https://firestore.googleapis.com/") && cuentaServicio()) {
+      const token = await tokenAcceso().catch(() => null);
+      if (token) {
+        const u = new URL(url);
+        u.searchParams.delete("key");
+        const headers = new Headers(init?.headers || (typeof entrada === "object" && entrada?.headers) || undefined);
+        headers.set("Authorization", `Bearer ${token}`);
+        return fetchOriginal(u.toString(), { ...init, headers });
+      }
+    }
+    return fetchOriginal(entrada, init);
+  }) as typeof fetch;
+}

@@ -12,6 +12,17 @@ export default function Ingreso({ children }: { children: React.ReactNode }) {
   const [clave, setClave] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
+  // Con sesión iniciada, se entra también a Firestore (pase temporal del servidor) antes de mostrar la app.
+  const [firestoreListo, setFirestoreListo] = useState(false);
+  useEffect(() => {
+    if (estado !== "dentro" || firestoreListo) return;
+    let vigente = true;
+    import("../services/firebaseService")
+      .then((m) => Promise.race([m.conectarFirebase(), new Promise((ok) => setTimeout(ok, 8000))]))
+      .catch(() => undefined)
+      .finally(() => { if (vigente) setFirestoreListo(true); });
+    return () => { vigente = false; };
+  }, [estado, firestoreListo]);
 
   useEffect(() => {
     // Detecta sesiones vencidas en cualquier llamada a /api.
@@ -43,9 +54,13 @@ export default function Ingreso({ children }: { children: React.ReactNode }) {
     } catch { setError("No se pudo contactar al servidor."); }
     finally { setEnviando(false); }
   };
-  const salir = async () => { await fetch("/api/auth/salir", { method: "POST", credentials: "same-origin" }).catch(() => {}); setEstado("fuera"); };
+  const salir = async () => {
+    await fetch("/api/auth/salir", { method: "POST", credentials: "same-origin" }).catch(() => {});
+    await import("../services/firebaseService").then((m) => m.desconectarFirebase()).catch(() => undefined);
+    setFirestoreListo(false); setEstado("fuera");
+  };
 
-  if (estado === "cargando") return <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-400"><Loader2 className="w-6 h-6 animate-spin" /></div>;
+  if (estado === "cargando" || (estado === "dentro" && !firestoreListo)) return <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-400"><Loader2 className="w-6 h-6 animate-spin" /></div>;
 
   if (estado === "fuera") return (
     <div className="min-h-screen flex items-center justify-center bg-slate-100 px-4">

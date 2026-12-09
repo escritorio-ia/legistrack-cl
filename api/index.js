@@ -170946,7 +170946,7 @@ var init_sesionesCamaraService = __esm({
     MESES3 = { enero: 0, febrero: 1, marzo: 2, abril: 3, mayo: 4, junio: 5, julio: 6, agosto: 7, septiembre: 8, setiembre: 8, octubre: 9, noviembre: 10, diciembre: 11 };
     norm2 = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
     FS_PROY = process.env.VITE_FIREBASE_PROJECT_ID || "legistrack-d75bc";
-    FS_KEY = process.env.VITE_FIREBASE_API_KEY || "AIzaSyAZvd-S6AmPpV05UYEkRRULgDezD7mAkaE";
+    FS_KEY = process.env.VITE_FIREBASE_API_KEY || "";
     DIA_CIT = /(\d{1,2})\s+de\s+([a-záéíóú]+)\s+de\s+(\d{4})/i;
   }
 });
@@ -190812,7 +190812,7 @@ var init_senadoService = __esm({
       actualizado: ""
     };
     FS_PROY_S = process.env.VITE_FIREBASE_PROJECT_ID || "legistrack-d75bc";
-    FS_KEY_S = process.env.VITE_FIREBASE_API_KEY || "AIzaSyAZvd-S6AmPpV05UYEkRRULgDezD7mAkaE";
+    FS_KEY_S = process.env.VITE_FIREBASE_API_KEY || "";
     FS_DOC_S = `https://firestore.googleapis.com/v1/projects/${FS_PROY_S}/databases/(default)/documents/citaciones_senado/actual?key=${FS_KEY_S}`;
     senadoImportado = null;
     senadoImportadoLeidoEn = 0;
@@ -191991,7 +191991,7 @@ var init_camaraService = __esm({
       actualizado: ""
     };
     FS_PROYECTO = process.env.VITE_FIREBASE_PROJECT_ID || "legistrack-d75bc";
-    FS_KEY2 = process.env.VITE_FIREBASE_API_KEY || "AIzaSyAZvd-S6AmPpV05UYEkRRULgDezD7mAkaE";
+    FS_KEY2 = process.env.VITE_FIREBASE_API_KEY || "";
     FS_DOC = (id) => `https://firestore.googleapis.com/v1/projects/${FS_PROYECTO}/databases/(default)/documents/citaciones_camara/${id}?key=${FS_KEY2}`;
     semanasImportadas = null;
     semanasLeidasEn = 0;
@@ -192928,6 +192928,79 @@ var init_relacionadosService = __esm({
 
 // server/vercelHandler.ts
 import express from "express";
+
+// server/services/credencialGoogle.ts
+import crypto from "crypto";
+var cuentaCache;
+function cuentaServicio() {
+  if (cuentaCache !== void 0) return cuentaCache;
+  const crudo = String(process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
+  if (!crudo) return cuentaCache = null;
+  try {
+    const texto = crudo.startsWith("{") ? crudo : Buffer.from(crudo, "base64").toString("utf8");
+    const c = JSON.parse(texto);
+    if (!c.client_email || !c.private_key) return cuentaCache = null;
+    c.private_key = String(c.private_key).replace(/\\n/g, "\n");
+    return cuentaCache = c;
+  } catch {
+    return cuentaCache = null;
+  }
+}
+var b64url = (x) => Buffer.from(x).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+function firmar(payload, c) {
+  const cabecera = b64url(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const cuerpo = b64url(JSON.stringify(payload));
+  const firma2 = crypto.createSign("RSA-SHA256").update(`${cabecera}.${cuerpo}`).sign(c.private_key);
+  return `${cabecera}.${cuerpo}.${b64url(firma2)}`;
+}
+var accesoCache = null;
+async function tokenAcceso() {
+  const c = cuentaServicio();
+  if (!c) return null;
+  if (accesoCache && accesoCache.hasta > Date.now() + 6e4) return accesoCache.token;
+  const ahora = Math.floor(Date.now() / 1e3);
+  const aud = c.token_uri || "https://oauth2.googleapis.com/token";
+  const jwt = firmar({ iss: c.client_email, scope: "https://www.googleapis.com/auth/datastore", aud, iat: ahora, exp: ahora + 3600 }, c);
+  const r = await fetchOriginal(aud, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: `grant_type=${encodeURIComponent("urn:ietf:params:oauth:grant-type:jwt-bearer")}&assertion=${jwt}` });
+  if (!r.ok) throw new Error(`No se pudo obtener el acceso de Google con la cuenta de servicio (HTTP ${r.status}).`);
+  const d = await r.json();
+  accesoCache = { token: d.access_token, hasta: Date.now() + (Number(d.expires_in) || 3600) * 1e3 };
+  return accesoCache.token;
+}
+function tokenNavegador(uid) {
+  const c = cuentaServicio();
+  if (!c) return null;
+  const ahora = Math.floor(Date.now() / 1e3);
+  return firmar({
+    iss: c.client_email,
+    sub: c.client_email,
+    aud: "https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit",
+    iat: ahora,
+    exp: ahora + 3600,
+    uid: String(uid || "usuario").replace(/[^\w.@-]/g, "").slice(0, 120) || "usuario",
+    claims: { app: "legislacion" }
+  }, c);
+}
+var fetchOriginal = globalThis.fetch.bind(globalThis);
+var instalado = false;
+function instalarCredencialFirestore() {
+  if (instalado) return;
+  instalado = true;
+  globalThis.fetch = (async (entrada, init) => {
+    const url = typeof entrada === "string" ? entrada : entrada instanceof URL ? entrada.href : entrada?.url;
+    if (typeof url === "string" && url.startsWith("https://firestore.googleapis.com/") && cuentaServicio()) {
+      const token = await tokenAcceso().catch(() => null);
+      if (token) {
+        const u = new URL(url);
+        u.searchParams.delete("key");
+        const headers = new Headers(init?.headers || typeof entrada === "object" && entrada?.headers || void 0);
+        headers.set("Authorization", `Bearer ${token}`);
+        return fetchOriginal(u.toString(), { ...init, headers });
+      }
+    }
+    return fetchOriginal(entrada, init);
+  });
+}
 
 // server/routes/apiRoutes.ts
 init_registroSesionesService();
@@ -199908,6 +199981,7 @@ function enmascarar(inv) {
 }
 
 // server/routes/apiRoutes.ts
+instalarCredencialFirestore();
 var apiRouter = Router();
 apiRouter.get("/auth/estado", (req, res) => {
   const s = sesionActual(req);
@@ -200138,6 +200212,14 @@ apiRouter.get("/proyecto/:id", async (req, res) => {
     proyecto = resolveProyecto(idParam);
   }
   res.json(proyecto);
+});
+apiRouter.get("/firebase/token", (req, res) => {
+  const token = tokenNavegador(sesionActual(req)?.u || "usuario");
+  res.json(token ? { disponible: true, token } : { disponible: false, motivo: "Falta FIREBASE_SERVICE_ACCOUNT en Vercel." });
+});
+apiRouter.get("/firebase/estado", (_req, res) => {
+  const c = cuentaServicio();
+  res.json({ cuentaServicio: !!c, correo: c ? c.client_email.replace(/^(.{3}).*(@.*)$/, "$1\u2026$2") : null });
 });
 apiRouter.get("/ia/estado", async (_req, res) => {
   const { estadoOpenAI: estadoOpenAI2 } = await Promise.resolve().then(() => (init_openaiService(), openaiService_exports));

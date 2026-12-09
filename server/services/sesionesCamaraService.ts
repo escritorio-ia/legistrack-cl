@@ -12,7 +12,7 @@ const MESES: Record<string, number> = { enero: 0, febrero: 1, marzo: 2, abril: 3
 const norm = (s: string) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\s+/g, " ").trim();
 
 const FS_PROY = process.env.VITE_FIREBASE_PROJECT_ID || "legistrack-d75bc";
-const FS_KEY = process.env.VITE_FIREBASE_API_KEY || "AIzaSyAZvd-S6AmPpV05UYEkRRULgDezD7mAkaE";
+const FS_KEY = process.env.VITE_FIREBASE_API_KEY || "";
 
 export interface VideoSesionCamara { videoId: string; comision: string; fecha: string; duracion: string; titulo: string; publicado?: string }
 

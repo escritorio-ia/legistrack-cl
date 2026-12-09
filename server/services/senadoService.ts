@@ -1014,7 +1014,7 @@ export function parsearCitacionesSenado(raw: any): { citaciones: any[]; porComis
 // Citaciones del Senado enviadas por la extensión de navegador (web-back.senado.cl
 // bloquea a Vercel, pero responde a un navegador normal). Se guardan en Firestore.
 const FS_PROY_S = process.env.VITE_FIREBASE_PROJECT_ID || "legistrack-d75bc";
-const FS_KEY_S = process.env.VITE_FIREBASE_API_KEY || "AIzaSyAZvd-S6AmPpV05UYEkRRULgDezD7mAkaE";
+const FS_KEY_S = process.env.VITE_FIREBASE_API_KEY || "";
 const FS_DOC_S = `https://firestore.googleapis.com/v1/projects/${FS_PROY_S}/databases/(default)/documents/citaciones_senado/actual?key=${FS_KEY_S}`;
 let senadoImportado: { raw: any; importadoEn: string } | null = null;
 let senadoImportadoLeidoEn = 0;

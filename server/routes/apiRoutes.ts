@@ -1,3 +1,5 @@
+import { instalarCredencialFirestore, tokenNavegador, cuentaServicio } from "../services/credencialGoogle";
+instalarCredencialFirestore();
 import { sincronizarRegistroSesiones, sesionesRegistradasDeBoletin, sesionesRegistradasDeComision } from "../services/registroSesionesService";
 import { exigirSesion, credencialesValidas, fijarSesion, cerrarSesion, sesionActual, authConfigurada, demasiadosIntentos, registrarFallo, limpiarFallos } from "../services/authService";
 import { generarInformeSesion } from "../services/informeSesionService";
@@ -424,6 +426,16 @@ apiRouter.get("/proyecto/:id", async (req: Request, res: Response) => {
 // fabricado que se usaba antes. Requiere que exista un informe .docx real
 // para la comisión pedida; si no existe, se informa explícitamente en vez de
 // simular contenido.
+// Pase temporal para que el navegador entre a Firestore (solo con sesión iniciada en la app).
+apiRouter.get("/firebase/token", (req: Request, res: Response) => {
+  const token = tokenNavegador((sesionActual(req) as any)?.u || "usuario");
+  res.json(token ? { disponible: true, token } : { disponible: false, motivo: "Falta FIREBASE_SERVICE_ACCOUNT en Vercel." });
+});
+apiRouter.get("/firebase/estado", (_req: Request, res: Response) => {
+  const c = cuentaServicio();
+  res.json({ cuentaServicio: !!c, correo: c ? c.client_email.replace(/^(.{3}).*(@.*)$/, "$1…$2") : null });
+});
+
 // Estado de las claves de IA (sin gastar consultas).
 apiRouter.get("/ia/estado", async (_req: Request, res: Response) => {
   const { estadoOpenAI } = await import("../services/openaiService");

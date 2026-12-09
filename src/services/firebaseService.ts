@@ -44,6 +44,32 @@ try {
 
 export { db, app, storage };
 
+/**
+ * Entra a Firestore con el pase temporal que entrega el servidor tras el ingreso a la app (reglas cerradas:
+ * sin este pase el navegador no puede leer ni escribir). Si el servidor aún no tiene la cuenta de servicio,
+ * no hace nada y la app sigue como antes.
+ */
+export async function conectarFirebase(): Promise<boolean> {
+  if (!app) return false;
+  try {
+    const { getAuth, signInWithCustomToken } = await import("firebase/auth");
+    const auth = getAuth(app);
+    if (auth.currentUser) return true;
+    const r = await fetch("/api/firebase/token", { credentials: "same-origin" });
+    const d = await r.json().catch(() => null);
+    if (!d?.disponible || !d.token) return false;
+    await signInWithCustomToken(auth, d.token);
+    return true;
+  } catch (err) {
+    console.warn("No se pudo conectar a Firestore con el pase de la app:", err);
+    return false;
+  }
+}
+export async function desconectarFirebase(): Promise<void> {
+  if (!app) return;
+  try { const { getAuth, signOut } = await import("firebase/auth"); await signOut(getAuth(app)); } catch { /* sin sesión */ }
+}
+
 // Firestore Collections definition
 export const COLLECTIONS = {
   INFORMES_COMISION: "informes_comisiones",
