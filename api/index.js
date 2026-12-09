@@ -178275,7 +178275,9 @@ apiRouter.get("/proyectos", async (req, res) => {
       const normRes = (p.resumen || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
       const normAut = (p.autores || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
       const normMat = (p.materia || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      return normId.includes(q) || normTit.includes(q) || normRes.includes(q) || normAut.includes(q) || normMat.includes(q);
+      const idDigitos = (p.id || "").replace(/[^0-9]/g, "");
+      const porBoletin = /^[\d.\-\s]+$/.test(String(query).trim()) && digits.length >= 3 && idDigitos.startsWith(digits.slice(0, Math.max(3, Math.min(digits.length, idDigitos.length))));
+      return porBoletin || normId.includes(q) || normTit.includes(q) || normRes.includes(q) || normAut.includes(q) || normMat.includes(q);
     });
   }
   if (estado && estado !== "Todos") {
