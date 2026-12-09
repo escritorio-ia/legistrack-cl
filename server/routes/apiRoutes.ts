@@ -455,6 +455,33 @@ apiRouter.get("/ia/estado", async (_req: Request, res: Response) => {
   res.json({ gemini: { claves: clavesGemini(false).length, clavesVideo: clavesGemini(true).length }, openai: await estadoOpenAI() });
 });
 
+// Comisiones con su identificador del listado de tramitación (lo usa la extensión para leer las listas oficiales).
+apiRouter.get("/comisiones/tramitacion-ids", async (_req: Request, res: Response) => {
+  const { DIPUTADOS_COMISIONES_DETALLE, SENADO_COMISIONES_DETALLE } = await import("../../src/data/comisionesData");
+  const lista = [
+    ...(DIPUTADOS_COMISIONES_DETALLE as any[]).filter((c) => CAMARA_SLUG_TO_TRAMITACION_ID[c.id]).map((c) => ({ comisionId: `${c.prefix}${c.id}`, comiid: CAMARA_SLUG_TO_TRAMITACION_ID[c.id], nombre: c.nombre })),
+    ...(SENADO_COMISIONES_DETALLE as any[]).filter((c) => /^\d+$/.test(String(c.senadoId || ""))).map((c) => ({ comisionId: `${c.prefix}${c.id}`, comiid: String(c.senadoId), nombre: c.nombre })),
+  ];
+  res.json({ comisiones: lista });
+});
+// Lista oficial de proyectos de una comisión, leída por la extensión en tramitacion.senado.cl (HTML de la página).
+apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain", limit: "5mb" }), async (req: Request, res: Response) => {
+  let body: any = req.body;
+  if (typeof body === "string") { try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); } }
+  const token = process.env.CITACIONES_IMPORT_TOKEN;
+  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importación inválido." });
+  const comisionId = String(body?.comisionId || "");
+  if (!/^(cd|senado)-[a-z0-9-]+$/.test(comisionId) || !/^\d+$/.test(String(body?.comiid || ""))) return res.status(400).json({ ok: false, error: "Comisión no válida." });
+  try {
+    const { filasDesdeHtmlTramitacion } = await import("../services/senadoService");
+    const filas = filasDesdeHtmlTramitacion(String(body?.html || ""));
+    if (!filas.length) return res.status(422).json({ ok: false, error: "La página no trae proyectos legibles." });
+    const { escribirDoc } = await import("../services/firestoreRest");
+    await escribirDoc(`proyectos_comision/${comisionId}`, { filas: JSON.stringify(filas), comiid: String(body.comiid), actualizado: new Date().toISOString(), total: filas.length });
+    res.json({ ok: true, proyectos: filas.length });
+  } catch (err: any) { res.status(500).json({ ok: false, error: err?.message || String(err) }); }
+});
+
 // Informe de sesión desde el acta oficial (sin video).
 apiRouter.post("/sesion/informe-acta", async (req: Request, res: Response) => {
   try {
@@ -1215,6 +1242,50 @@ apiRouter.get("/comisiones", async (req: Request, res: Response) => {
   res.json(allComisiones);
 });
 
+// Comisiones de la Cámara → su identificador en el listado de tramitación (tramitacion.senado.cl, ac=boletin_x_fecha).
+export const CAMARA_SLUG_TO_TRAMITACION_ID: Record<string, string> = {
+  "agricultura": "210",
+  "constitucion": "205",
+  "hacienda": "207",
+  "gobierno-interior": "203",
+  "trabajo-y-prevision": "213",
+  "educacion": "206",
+  "salud": "212",
+  "seguridad": "839",
+  "obras-publicas": "209",
+  "economia": "215",
+  "medio-ambiente": "211",
+  "mineria": "214",
+  "vivienda": "216",
+  "pesca": "439",
+  "mujeres-genero": "1121",
+  "defensa": "208",
+  "rree": "204",
+  // 217 es la antigua "Derechos Humanos, Nacionalidad y Ciudadanía" (sin proyectos desde 2018);
+  // la comisión vigente es "Derechos Humanos y Pueblos Originarios" (1155), según
+  // tramitacion.senado.cl ac=comisiones.
+  "derechos-humanos": "1155",
+  "desarrollo-social": "874",
+  "recursos-hidricos": "965",
+  "cultura": "760",
+  "deportes": "1018",
+  "personas-mayores": "1218",
+  "ciencias": "219",
+  "familias": "218",
+  "regimen-interno": "220",
+  "emergencias": "1066"
+};
+
+// Lista oficial de proyectos de una comisión guardada por la extensión (el sitio de tramitación no responde al servidor).
+async function proyectosComisionGuardados(comisionAppId: string, nombre: string) {
+  const { leerDoc } = await import("../services/firestoreRest");
+  const d: any = await leerDoc(`proyectos_comision/${comisionAppId}`).catch(() => null);
+  if (!d?.filas) return null;
+  if (Date.now() - Date.parse(d.actualizado || 0) > 7 * 86400000) return null; // más de una semana: no se usa
+  const { proyectosDesdeFilasTramitacion } = await import("../services/senadoService");
+  return { proyectos: proyectosDesdeFilasTramitacion(JSON.parse(d.filas), String(d.comiid || ""), nombre), actualizado: d.actualizado as string };
+}
+
 apiRouter.get("/comision/:id", async (req: Request, res: Response) => {
   const id = req.params.id;
   const forceRefresh = req.query.refresh === "true";
@@ -1324,38 +1395,6 @@ apiRouter.get("/comision/:id", async (req: Request, res: Response) => {
     }
 
     if (matchDetalle.chamber === "CD" || matchDetalle.prefix === "cd-") {
-      const CAMARA_SLUG_TO_TRAMITACION_ID: Record<string, string> = {
-        "agricultura": "210",
-        "constitucion": "205",
-        "hacienda": "207",
-        "gobierno-interior": "203",
-        "trabajo-y-prevision": "213",
-        "educacion": "206",
-        "salud": "212",
-        "seguridad": "839",
-        "obras-publicas": "209",
-        "economia": "215",
-        "medio-ambiente": "211",
-        "mineria": "214",
-        "vivienda": "216",
-        "pesca": "439",
-        "mujeres-genero": "1121",
-        "defensa": "208",
-        "rree": "204",
-        // 217 es la antigua "Derechos Humanos, Nacionalidad y Ciudadanía" (sin proyectos desde 2018);
-        // la comisión vigente es "Derechos Humanos y Pueblos Originarios" (1155), según
-        // tramitacion.senado.cl ac=comisiones.
-        "derechos-humanos": "1155",
-        "desarrollo-social": "874",
-        "recursos-hidricos": "965",
-        "cultura": "760",
-        "deportes": "1018",
-        "personas-mayores": "1218",
-        "ciencias": "219",
-        "familias": "218",
-        "regimen-interno": "220",
-        "emergencias": "1066"
-      };
 
       const camaraComiId = CAMARA_SLUG_TO_TRAMITACION_ID[matchDetalle.id];
       if (camaraComiId) {
@@ -1448,6 +1487,18 @@ apiRouter.get("/comision/:id", async (req: Request, res: Response) => {
     if (fullComision.proximaSesion && isSessionDatePassed(fullComision.proximaSesion.fecha)) {
       const futura = fullComision.sesiones.find((s: any) => s.fecha && !isSessionDatePassed(s.fecha));
       fullComision.proximaSesion = futura ? { ...futura } : undefined;
+    }
+
+    // El listado oficial no respondió al servidor: se usa el que guardó la extensión desde el navegador (hasta 7 días).
+    if (fullComision.proyectosFuente !== "vivo") {
+      const g = await proyectosComisionGuardados(fullComision.id, fullComision.nombre).catch(() => null);
+      if (g && g.proyectos.length) {
+        fullComision.proyectos = g.proyectos;
+        fullComision.proyectosContados = g.proyectos.length;
+        fullComision.proyectosIds = g.proyectos.map((p) => p.id);
+        fullComision.proyectosFuente = "vivo";
+        (fullComision as any).proyectosActualizado = g.actualizado;
+      }
     }
 
     // Sin listado oficial de tramitación: proyectos que la comisión trató según el registro oficial de sesiones

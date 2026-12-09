@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Legislación++ · Citaciones",
-  "version": "1.16.0",
+  "version": "1.17.0",
   "description": "Envía a Legislación++ las citaciones y resultados de comisiones de la Cámara (al abrir sus páginas) y las del Senado y la tabla de su Sala (automáticamente).",
   "permissions": [
     "alarms",
@@ -10,7 +10,8 @@
   ],
   "host_permissions": [
     "https://web-back.senado.cl/*",
-    "https://legistrack-cl.vercel.app/*"
+    "https://legistrack-cl.vercel.app/*",
+    "https://tramitacion.senado.cl/*"
   ],
   "background": {
     "service_worker": "background.js"

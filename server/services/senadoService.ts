@@ -934,6 +934,34 @@ export async function fetchSenadoComisionProyectosLive(
   });
 }
 
+/** Filas del listado oficial de tramitación de una comisión (fecha ISO, boletín, título, estado). */
+export function filasDesdeHtmlTramitacion(html: string): { fecha: string; boletin: string; titulo: string; estado: string }[] {
+  const out: { fecha: string; boletin: string; titulo: string; estado: string }[] = [];
+  const vistos = new Set<string>();
+  for (const r of String(html || "").matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const tds = [...r[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((d) => cleanHtmlEntities(d[1]));
+    if (tds.length < 4) continue;
+    const boletin = tds[1];
+    if (!boletin || !/^\d{3,6}-\d{1,2}$/.test(boletin) || vistos.has(boletin)) continue;
+    vistos.add(boletin);
+    const m = (tds[0] || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    out.push({ fecha: m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : (tds[0] || ""), boletin, titulo: tds[2] || "", estado: tds[3] || "No informado" });
+  }
+  return out.sort((a, b) => b.fecha.localeCompare(a.fecha));
+}
+/** Proyectos (formato de la app) desde las filas del listado oficial de tramitación. */
+export function proyectosDesdeFilasTramitacion(filas: { fecha: string; boletin: string; titulo: string; estado: string }[], comiid: string, comisionNombre: string): Proyecto[] {
+  return filas.map((f) => ({
+    id: f.boletin, titulo: f.titulo,
+    resumen: `Proyecto de ley radicado en la ${comisionNombre} según el listado oficial de tramitación.`,
+    estado: f.estado || "No informado", etapa: "Ver ficha oficial", fechaIngreso: f.fecha, materia: comisionNombre,
+    iniciativa: "Moción", patrocinantes: 0, urgencia: "No informada", camaraOrigen: "No informado", comisionActual: comisionNombre,
+    linkCongreso: `https://tramitacion.senado.cl/appsenado/index.php?mo=tramitacion&ac=boletin_x_fecha&comiid=${comiid}`,
+    timeline: [], votaciones: [],
+    documentos: [{ id: `doc-${f.boletin}-1`, titulo: `Ficha de Tramitación Oficial (Boletín ${f.boletin})`, tipo: "Ficha Oficial", fecha: f.fecha, url: `https://tramitacion.senado.cl/appsenado/templates/tramitacion/index.php?boletin_ini=${f.boletin.split("-")[0]}` }],
+  } as Proyecto));
+}
+
 /**
  * Fetches real-time committee citations for the Senate from web-back.senado.cl API
  */

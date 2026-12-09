@@ -9872,6 +9872,46 @@ var init_comisionesNombre = __esm({
 });
 
 // server/services/senadoService.ts
+var senadoService_exports = {};
+__export(senadoService_exports, {
+  REGLAS_QUORUM: () => REGLAS_QUORUM,
+  clasificarMateria: () => clasificarMateria,
+  cleanBulletinNumber: () => cleanBulletinNumber,
+  computeDiasTramitacion: () => computeDiasTramitacion,
+  computePasosComision: () => computePasosComision,
+  detalleSesionSenado: () => detalleSesionSenado,
+  determinarQuorumProyecto: () => determinarQuorumProyecto,
+  estadoCitacionesSenado: () => estadoCitacionesSenado,
+  estimarFichaTecnica: () => estimarFichaTecnica,
+  estimarOrigenDetalle: () => estimarOrigenDetalle,
+  estimarQuorum: () => estimarQuorum,
+  fetchProyectoFromSenado: () => fetchProyectoFromSenado,
+  fetchProyectosListadoFromSenado: () => fetchProyectosListadoFromSenado,
+  fetchSenadoCitacionesLive: () => fetchSenadoCitacionesLive,
+  fetchSenadoComisionProyectosLive: () => fetchSenadoComisionProyectosLive,
+  fetchSenadoComisionesIntegrantesLive: () => fetchSenadoComisionesIntegrantesLive,
+  fetchTextoInformeDocx: () => fetchTextoInformeDocx,
+  fichaEjecutivaProyecto: () => fichaEjecutivaProyecto,
+  filasDesdeHtmlTramitacion: () => filasDesdeHtmlTramitacion,
+  formatBoletin: () => formatBoletin,
+  generarFichaTecnicaIA: () => generarFichaTecnicaIA,
+  getSenadoApiLink: () => getSenadoApiLink,
+  importarCitacionesSenado: () => importarCitacionesSenado,
+  importarDetallesSesionesSenado: () => importarDetallesSesionesSenado,
+  importarSesionesSenado: () => importarSesionesSenado,
+  listadoToProyecto: () => listadoToProyecto,
+  parseFechaChilena: () => parseFechaChilena,
+  parsearCitacionesSenado: () => parsearCitacionesSenado,
+  parsearDetalleSesionSenado: () => parsearDetalleSesionSenado,
+  presentacionesDeBoletin: () => presentacionesDeBoletin,
+  procesarPresentacionesPendientes: () => procesarPresentacionesPendientes,
+  proyectosDesdeFilasTramitacion: () => proyectosDesdeFilasTramitacion,
+  resumenPasoComision: () => resumenPasoComision,
+  senadoSaturado: () => senadoSaturado,
+  sesionesSenadoDeComision: () => sesionesSenadoDeComision,
+  textoMensajeMocion: () => textoMensajeMocion,
+  urlOficialSenado: () => urlOficialSenado
+});
 function parseFechaDDMMYYYY(fecha) {
   const m = fecha.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
   if (!m) return null;
@@ -9942,6 +9982,17 @@ function computeDiasTramitacion(fechaIngreso) {
   const dias2 = Math.floor(diffMs / (1e3 * 60 * 60 * 24));
   return dias2 >= 0 ? dias2 : void 0;
 }
+function clasificarMateria(titulo) {
+  const t = titulo.toLowerCase();
+  if (t.includes("pesca") || t.includes("acuicultura") || t.includes("mar\xEDtimo")) return "Intereses Mar\xEDtimos, Pesca y Acuicultura";
+  if (t.includes("trabajo") || t.includes("previsi\xF3n") || t.includes("empleo") || t.includes("jubila") || t.includes("pension")) return "Trabajo y Previsi\xF3n Social";
+  if (t.includes("delito") || t.includes("seguridad") || t.includes("ciberseguridad") || t.includes("carabinero") || t.includes("violencia")) return "Seguridad Ciudadana";
+  if (t.includes("salud") || t.includes("m\xE9dic") || t.includes("hospital") || t.includes("f\xE1rmaco")) return "Salud";
+  if (t.includes("impuesto") || t.includes("tribut") || t.includes("presupuesto") || t.includes("hacienda") || t.includes("financ")) return "Hacienda";
+  if (t.includes("educaci\xF3n") || t.includes("escolar") || t.includes("universi") || t.includes("colegio")) return "Educaci\xF3n";
+  if (t.includes("medio ambiente") || t.includes("glaciar") || t.includes("ecolog") || t.includes("contamina")) return "Medio Ambiente y Bienes Nacionales";
+  return "Constituci\xF3n, Legislaci\xF3n y Justicia";
+}
 function estimarQuorum(titulo, materia) {
   const text = `${titulo} ${materia}`.toLowerCase();
   if (text.includes("reforma constitucional") || text.includes("modifica la constituci\xF3n") || text.includes("carta fundamental")) {
@@ -9974,6 +10025,34 @@ function estimarQuorum(titulo, materia) {
     votosDiputados: "Mayor\xEDa de presentes (~40-78 diputados)",
     votosSenadores: "Mayor\xEDa de presentes (~13-26 senadores)"
   };
+}
+function estimarFichaTecnica(titulo, materia) {
+  const t = titulo.toLowerCase();
+  let objeto = `\u{1F3AF} Objeto & \xC1mbito: Establece un marco normativo integral sobre "${titulo}", delimitando los sujetos obligados y las garant\xEDas jur\xEDdicas aplicables en el territorio nacional.`;
+  let mecanismos = `\u2699\uFE0F Mecanismos Clave: Introduce modificaciones a los cuerpos legales vigentes, fijando protocolos de cumplimiento, plazos de adecuaci\xF3n y deberes de informaci\xF3n para los sectores concernidos.`;
+  let fiscalizacion = `\u2696\uFE0F Fiscalizaci\xF3n & Sanciones: Otorga potestades de fiscalizaci\xF3n a las autoridades competentes del Estado y establece sanciones administrativas y civiles proporcionales ante incumplimientos.`;
+  if (t.includes("inteligencia artificial") || t.includes("datos personales") || t.includes("algoritmo")) {
+    objeto = "\u{1F3AF} Objeto & \xC1mbito: Regula el desarrollo, comercializaci\xF3n y uso de sistemas de inteligencia artificial y protecci\xF3n de datos, categorizando los modelos seg\xFAn su nivel de riesgo y afectaci\xF3n a derechos fundamentales.";
+    mecanismos = "\u2699\uFE0F Mecanismos Clave: Registro nacional obligatorio de modelos de alto riesgo, evaluaciones de impacto algor\xEDtmico ex-ante, deber de explicabilidad y prohibici\xF3n de sistemas de manipulaci\xF3n biom\xE9trica masiva.";
+    fiscalizacion = "\u2696\uFE0F Fiscalizaci\xF3n & Sanciones: Supervisi\xF3n a cargo de la Agencia de Protecci\xF3n de Datos Personales y Ministerio de Ciencia, con multas disuasorias de hasta 20.000 UTM y suspensi\xF3n de operaciones.";
+  } else if (t.includes("40 horas") || t.includes("jornada") || t.includes("laboral") || t.includes("trabajo")) {
+    objeto = "\u{1F3AF} Objeto & \xC1mbito: Modifica el C\xF3digo del Trabajo para reducir la jornada ordinaria laboral semanal y fortalecer la conciliaci\xF3n entre vida personal, familiar y laboral.";
+    mecanismos = "\u2699\uFE0F Mecanismos Clave: Gradualidad de reducci\xF3n plurianual, bandas horarias diferidas para personas cuidadoras, compensaci\xF3n de horas extraordinarias en d\xEDas de descanso y pactos 4x3.";
+    fiscalizacion = "\u2696\uFE0F Fiscalizaci\xF3n & Sanciones: Fiscalizaci\xF3n directa por la Direcci\xF3n del Trabajo (DT), con multas grav\xEDsimas por exceso de jornada y restricci\xF3n del art\xEDculo 22 inciso 2\xB0.";
+  } else if (t.includes("ciberseguridad") || t.includes("infraestructura cr\xEDtica") || t.includes("redes")) {
+    objeto = "\u{1F3AF} Objeto & \xC1mbito: Establece las bases institucionales para la ciberdefensa y ciberseguridad nacional, obligando a \xF3rganos del Estado y operadores de importancia vital.";
+    mecanismos = "\u2699\uFE0F Mecanismos Clave: Obligaci\xF3n estricta de reporte de incidentes significativos en plazo m\xE1ximo de 3 horas, planes de continuidad operacional y auditor\xEDas externas anuales.";
+    fiscalizacion = "\u2696\uFE0F Fiscalizaci\xF3n & Sanciones: Fiscalizado por la Agencia Nacional de Ciberseguridad (ANCI), con multas de hasta 40.000 UTM e inhabilitaci\xF3n temporal de certificaciones.";
+  } else if (t.includes("pension") || t.includes("previsi") || t.includes("vejez") || t.includes("jubila")) {
+    objeto = "\u{1F3AF} Objeto & \xC1mbito: Crea un nuevo sistema mixto de pensiones y fortalece el pilar solidario (PGU), resguardando la sostenibilidad financiera y la suficiencia de las tasas de reemplazo.";
+    mecanismos = "\u2699\uFE0F Mecanismos Clave: Cotizaci\xF3n adicional del empleador, separaci\xF3n de las funciones de administraci\xF3n y soporte de cuentas, e incentivos a la postergaci\xF3n voluntaria del retiro.";
+    fiscalizacion = "\u2696\uFE0F Fiscalizaci\xF3n & Sanciones: Regulaci\xF3n y control estricto por la Superintendencia de Pensiones y la Comisi\xF3n para el Mercado Financiero (CMF).";
+  } else if (t.includes("mascota") || t.includes("animal") || t.includes("cholito") || t.includes("perro") || t.includes("gato")) {
+    objeto = "\u{1F3AF} Objeto & \xC1mbito: Establece normas sobre tenencia responsable de mascotas y animales de compa\xF1\xEDa, garantizando el bienestar animal y la salud p\xFAblica comunal.";
+    mecanismos = "\u2699\uFE0F Mecanismos Clave: Registro Nacional con microchip subcut\xE1neo obligatorio, esterilizaci\xF3n masiva municipal, prohibici\xF3n del abandono y de peleas caninas.";
+    fiscalizacion = "\u2696\uFE0F Fiscalizaci\xF3n & Sanciones: Fiscalizaci\xF3n por Municipalidades, Seremis de Salud y Carabineros, con penas de presidio menor y multas de hasta 30 UTM por maltrato.";
+  }
+  return { objeto, mecanismos, fiscalizacion };
 }
 async function textoMensajeMocion(url) {
   if (!url || !/getDocto/i.test(url)) return "";
@@ -10068,6 +10147,42 @@ Responde \xDANICAMENTE con JSON v\xE1lido: {"objeto":"..."}
     diagnostico?.push("La IA no devolvi\xF3 JSON v\xE1lido: " + respuesta.slice(0, 160));
     return null;
   }
+}
+function estimarOrigenDetalle(titulo, materia, iniciativa, autores) {
+  const t = (titulo + " " + (autores || "")).toLowerCase();
+  const isMensaje = iniciativa === "Mensaje" || t.includes("presidente de la rep") || t.includes("ejecutivo") || t.includes("mensaje");
+  if (isMensaje) {
+    let minFirmantes = [];
+    const mat = (materia + " " + titulo).toLowerCase();
+    if (mat.includes("hacienda") || mat.includes("tribut") || mat.includes("pensi") || mat.includes("presupuest")) {
+      minFirmantes = ["Ministerio de Hacienda", "Ministerio del Trabajo y Previsi\xF3n Social"];
+    } else if (mat.includes("ciberseguridad") || mat.includes("seguridad") || mat.includes("interior") || mat.includes("delito")) {
+      minFirmantes = ["Ministerio del Interior y Seguridad P\xFAblica", "Ministerio de Justicia y Derechos Humanos"];
+    } else if (mat.includes("salud") || mat.includes("f[a\xE1]rmac") || mat.includes("isapre") || mat.includes("fonasa")) {
+      minFirmantes = ["Ministerio de Salud", "Ministerio de Hacienda"];
+    } else if (mat.includes("ciencia") || mat.includes("tecnolog") || mat.includes("inteligencia") || mat.includes("futuro")) {
+      minFirmantes = ["Ministerio de Ciencia, Tecnolog\xEDa, Conocimiento e Innovaci\xF3n", "Ministerio de Econom\xEDa"];
+    } else if (mat.includes("miner") || mat.includes("energ") || mat.includes("cobre") || mat.includes("litio")) {
+      minFirmantes = ["Ministerio de Miner\xEDa", "Ministerio de Energ\xEDa", "Ministerio de Hacienda"];
+    } else if (mat.includes("educaci") || mat.includes("universidad")) {
+      minFirmantes = ["Ministerio de Educaci\xF3n", "Ministerio de Hacienda"];
+    } else if (mat.includes("medio ambiente") || mat.includes("agua") || mat.includes("clima")) {
+      minFirmantes = ["Ministerio del Medio Ambiente", "Ministerio de Obras P\xFAblicas"];
+    } else {
+      minFirmantes = ["Ministerio Sectorial Competente", "Ministerio Secretar\xEDa General de la Presidencia (SEGPRES)"];
+    }
+    return {
+      tipo: "Mensaje Presidencial",
+      patrocinadorPrincipal: "S.E. el Presidente de la Rep\xFAblica",
+      ministeriosFirmantes: minFirmantes,
+      notaOrigen: "Iniciativa legal de origen en el Poder Ejecutivo, presentada por S.E. el Presidente de la Rep\xFAblica con el patrocinio y firma de los ministerios sectoriales."
+    };
+  }
+  return {
+    tipo: "Moci\xF3n Parlamentaria",
+    patrocinadorPrincipal: autores ? `Moci\xF3n Parlamentaria: ${autores}` : "Moci\xF3n Parlamentaria",
+    notaOrigen: "Iniciativa de origen parlamentario presentada por Diputadas/os o Senadoras/es de la Rep\xFAblica en ejercicio de sus atribuciones constitucionales."
+  };
 }
 async function fetchProyectoFromSenado(boletinId) {
   const base = boletinId.split("-")[0];
@@ -10346,6 +10461,63 @@ function listadoToProyecto(item) {
     // La ficha completa del boletín (fetchProyectoFromSenado) trae los datos reales.
   };
 }
+async function fetchSenadoComisionesIntegrantesLive() {
+  return cache.wrap("senado_comisiones_live", 30 * 60 * 1e3, async () => {
+    try {
+      const res = await fetch("https://tramitacion.senado.cl/wspublico/comisiones.php", {
+        signal: AbortSignal.timeout(8e3)
+      });
+      if (!res.ok) return [];
+      const xml = await res.text();
+      const comisiones = [];
+      const matches = xml.matchAll(/<comision>([\s\S]*?)<\/comision>/g);
+      for (const m of matches) {
+        const block = m[1];
+        const rawNombre = block.match(/<nombre>([^<]+)<\/nombre>/)?.[1]?.trim() || "";
+        const cleanNombre = rawNombre.replace(/^de\s+/i, "Comisi\xF3n de ");
+        const integrantes = [];
+        const intMatches = block.matchAll(/<integrante>([\s\S]*?)<\/integrante>/g);
+        for (const im of intMatches) {
+          const iblock = im[1];
+          const apPaterno = iblock.match(/<APELLIDO_PATERNO>([^<]+)<\/APELLIDO_PATERNO>/)?.[1]?.trim() || "";
+          const apMaterno = iblock.match(/<APELLIDO_MATERNO>([^<]+)<\/APELLIDO_MATERNO>/)?.[1]?.trim() || "";
+          const nom = iblock.match(/<NOMBRE>([^<]+)<\/NOMBRE>/)?.[1]?.trim() || "";
+          const funcion = iblock.match(/<FUNCION>([^<]+)<\/FUNCION>/)?.[1]?.trim() || "";
+          const fullName = [nom, apPaterno, apMaterno].filter(Boolean).join(" ");
+          const rol = funcion.toLowerCase().includes("presidente") ? "Presidente de Comisi\xF3n" : "Miembro Titular";
+          let partido = "Senado";
+          if (fullName.includes("Vodanovic") || fullName.includes("De Urresti") || fullName.includes("Castro Gonz\xE1lez") || fullName.includes("Espinoza Sandoval") || fullName.includes("Allende Bussi") || fullName.includes("Saavedra Chand\xEDa") || fullName.includes("Insulza")) partido = "PS";
+          else if (fullName.includes("Coloma") || fullName.includes("Ebensperger") || fullName.includes("Macaya") || fullName.includes("Moreira") || fullName.includes("Gahona") || fullName.includes("Durana") || fullName.includes("Sanhueza") || fullName.includes("Sandoval") || fullName.includes("Van Rysselberghe")) partido = "UDI";
+          else if (fullName.includes("Galilea") || fullName.includes("Ossand\xF3n") || fullName.includes("Chahu\xE1n") || fullName.includes("Garc\xEDa Ruminot") || fullName.includes("N\xFA\xF1ez Urrutia") || fullName.includes("Kuschel") || fullName.includes("Gatica") || fullName.includes("Prohens") || fullName.includes("Castro Prieto")) partido = "RN";
+          else if (fullName.includes("Araya Guerrero") || fullName.includes("Quintana") || fullName.includes("Carvajal") || fullName.includes("Lagos Weber") || fullName.includes("\xD3rdenes") || fullName.includes("Ordenes") || fullName.includes("Soria")) partido = "PPD";
+          else if (fullName.includes("N\xFA\xF1ez Arancibia") || fullName.includes("Pascual Grau")) partido = "PC";
+          else if (fullName.includes("Walker") || fullName.includes("Rinc\xF3n")) partido = "Dem\xF3cratas";
+          else if (fullName.includes("Cruz-Coke") || fullName.includes("Kast") || fullName.includes("Keitel")) partido = "Ev\xF3poli";
+          else if (fullName.includes("Provoste") || fullName.includes("Flores Garc\xEDa") || fullName.includes("Huenchumilla")) partido = "DC";
+          else if (fullName.includes("Campillai") || fullName.includes("Bianchi Retamales") || fullName.includes("Sep\xFAlveda \xD3rdenes") || fullName.includes("Sep\xFAlveda Orbenes") || fullName.includes("Kusanovic") || fullName.includes("Pugh")) partido = "IND";
+          else if (fullName.includes("Edwards") || fullName.includes("Aravena")) partido = "PREP";
+          else if (fullName.includes("Latorre")) partido = "FA";
+          else if (fullName.includes("Vel\xE1squez")) partido = "FRVS";
+          integrantes.push({
+            nombre: fullName,
+            partido,
+            rol
+          });
+        }
+        if (rawNombre && integrantes.length > 0) {
+          comisiones.push({
+            titulo: cleanNombre,
+            integrantes
+          });
+        }
+      }
+      return comisiones;
+    } catch (error) {
+      console.error("Error fetching live Senate committee members from wspublico/comisiones.php:", error);
+      return [];
+    }
+  });
+}
 function cleanHtmlEntities(str) {
   if (!str) return "";
   return str.replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&deg;/g, "\xB0").replace(/&Ntilde;/g, "\xD1").replace(/&ntilde;/g, "\xF1").replace(/&Aacute;/g, "\xC1").replace(/&aacute;/g, "\xE1").replace(/&Eacute;/g, "\xC9").replace(/&eacute;/g, "\xE9").replace(/&Iacute;/g, "\xCD").replace(/&iacute;/g, "\xED").replace(/&Oacute;/g, "\xD3").replace(/&oacute;/g, "\xF3").replace(/&Uacute;/g, "\xDA").replace(/&uacute;/g, "\xFA").replace(/<[^>]+>/g, "").trim();
@@ -10433,6 +10605,40 @@ async function fetchSenadoComisionProyectosLive(senadoId, comisionNombre = "Sena
       return [];
     }
   });
+}
+function filasDesdeHtmlTramitacion(html) {
+  const out = [];
+  const vistos = /* @__PURE__ */ new Set();
+  for (const r of String(html || "").matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    const tds = [...r[1].matchAll(/<td[^>]*>([\s\S]*?)<\/td>/gi)].map((d) => cleanHtmlEntities(d[1]));
+    if (tds.length < 4) continue;
+    const boletin = tds[1];
+    if (!boletin || !/^\d{3,6}-\d{1,2}$/.test(boletin) || vistos.has(boletin)) continue;
+    vistos.add(boletin);
+    const m = (tds[0] || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+    out.push({ fecha: m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : tds[0] || "", boletin, titulo: tds[2] || "", estado: tds[3] || "No informado" });
+  }
+  return out.sort((a, b) => b.fecha.localeCompare(a.fecha));
+}
+function proyectosDesdeFilasTramitacion(filas, comiid, comisionNombre) {
+  return filas.map((f) => ({
+    id: f.boletin,
+    titulo: f.titulo,
+    resumen: `Proyecto de ley radicado en la ${comisionNombre} seg\xFAn el listado oficial de tramitaci\xF3n.`,
+    estado: f.estado || "No informado",
+    etapa: "Ver ficha oficial",
+    fechaIngreso: f.fecha,
+    materia: comisionNombre,
+    iniciativa: "Moci\xF3n",
+    patrocinantes: 0,
+    urgencia: "No informada",
+    camaraOrigen: "No informado",
+    comisionActual: comisionNombre,
+    linkCongreso: `https://tramitacion.senado.cl/appsenado/index.php?mo=tramitacion&ac=boletin_x_fecha&comiid=${comiid}`,
+    timeline: [],
+    votaciones: [],
+    documentos: [{ id: `doc-${f.boletin}-1`, titulo: `Ficha de Tramitaci\xF3n Oficial (Bolet\xEDn ${f.boletin})`, tipo: "Ficha Oficial", fecha: f.fecha, url: `https://tramitacion.senado.cl/appsenado/templates/tramitacion/index.php?boletin_ini=${f.boletin.split("-")[0]}` }]
+  }));
 }
 function parsearCitacionesSenado(raw) {
   const senadoCitacionesFlat = [];
@@ -13244,6 +13450,7 @@ function rutaPublica(metodo, ruta) {
   if (ruta === "/registro-sesiones/sincronizar") return true;
   if (ruta === "/senado/comisiones-ids") return true;
   if (ruta === "/camara/comisiones-prm") return true;
+  if (ruta === "/comisiones/tramitacion-ids") return true;
   if (ruta === "/transcripcion/automatica/paso") return true;
   if (metodo === "POST" && /\/importar$/.test(ruta)) return true;
   if (metodo === "POST" && ruta === "/transcripcion/automatica/extension") return true;
@@ -20423,6 +20630,38 @@ apiRouter.get("/ia/estado", async (_req, res) => {
   const { clavesGemini: clavesGemini2 } = await Promise.resolve().then(() => (init_geminiClaves(), geminiClaves_exports));
   res.json({ gemini: { claves: clavesGemini2(false).length, clavesVideo: clavesGemini2(true).length }, openai: await estadoOpenAI2() });
 });
+apiRouter.get("/comisiones/tramitacion-ids", async (_req, res) => {
+  const { DIPUTADOS_COMISIONES_DETALLE: DIPUTADOS_COMISIONES_DETALLE3, SENADO_COMISIONES_DETALLE: SENADO_COMISIONES_DETALLE3 } = await Promise.resolve().then(() => (init_comisionesData(), comisionesData_exports));
+  const lista3 = [
+    ...DIPUTADOS_COMISIONES_DETALLE3.filter((c) => CAMARA_SLUG_TO_TRAMITACION_ID[c.id]).map((c) => ({ comisionId: `${c.prefix}${c.id}`, comiid: CAMARA_SLUG_TO_TRAMITACION_ID[c.id], nombre: c.nombre })),
+    ...SENADO_COMISIONES_DETALLE3.filter((c) => /^\d+$/.test(String(c.senadoId || ""))).map((c) => ({ comisionId: `${c.prefix}${c.id}`, comiid: String(c.senadoId), nombre: c.nombre }))
+  ];
+  res.json({ comisiones: lista3 });
+});
+apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain", limit: "5mb" }), async (req, res) => {
+  let body = req.body;
+  if (typeof body === "string") {
+    try {
+      body = JSON.parse(body);
+    } catch {
+      return res.status(400).json({ ok: false, error: "Cuerpo no es JSON v\xE1lido." });
+    }
+  }
+  const token = process.env.CITACIONES_IMPORT_TOKEN;
+  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importaci\xF3n inv\xE1lido." });
+  const comisionId = String(body?.comisionId || "");
+  if (!/^(cd|senado)-[a-z0-9-]+$/.test(comisionId) || !/^\d+$/.test(String(body?.comiid || ""))) return res.status(400).json({ ok: false, error: "Comisi\xF3n no v\xE1lida." });
+  try {
+    const { filasDesdeHtmlTramitacion: filasDesdeHtmlTramitacion2 } = await Promise.resolve().then(() => (init_senadoService(), senadoService_exports));
+    const filas = filasDesdeHtmlTramitacion2(String(body?.html || ""));
+    if (!filas.length) return res.status(422).json({ ok: false, error: "La p\xE1gina no trae proyectos legibles." });
+    const { escribirDoc: escribirDoc2 } = await Promise.resolve().then(() => (init_firestoreRest(), firestoreRest_exports));
+    await escribirDoc2(`proyectos_comision/${comisionId}`, { filas: JSON.stringify(filas), comiid: String(body.comiid), actualizado: (/* @__PURE__ */ new Date()).toISOString(), total: filas.length });
+    res.json({ ok: true, proyectos: filas.length });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
 apiRouter.post("/sesion/informe-acta", async (req, res) => {
   try {
     const { generarInformeDesdeActa: generarInformeDesdeActa2 } = await Promise.resolve().then(() => (init_informeSesionService(), informeSesionService_exports));
@@ -21134,6 +21373,46 @@ apiRouter.get("/comisiones", async (req, res) => {
   const allComisiones = await getTodasComisiones();
   res.json(allComisiones);
 });
+var CAMARA_SLUG_TO_TRAMITACION_ID = {
+  "agricultura": "210",
+  "constitucion": "205",
+  "hacienda": "207",
+  "gobierno-interior": "203",
+  "trabajo-y-prevision": "213",
+  "educacion": "206",
+  "salud": "212",
+  "seguridad": "839",
+  "obras-publicas": "209",
+  "economia": "215",
+  "medio-ambiente": "211",
+  "mineria": "214",
+  "vivienda": "216",
+  "pesca": "439",
+  "mujeres-genero": "1121",
+  "defensa": "208",
+  "rree": "204",
+  // 217 es la antigua "Derechos Humanos, Nacionalidad y Ciudadanía" (sin proyectos desde 2018);
+  // la comisión vigente es "Derechos Humanos y Pueblos Originarios" (1155), según
+  // tramitacion.senado.cl ac=comisiones.
+  "derechos-humanos": "1155",
+  "desarrollo-social": "874",
+  "recursos-hidricos": "965",
+  "cultura": "760",
+  "deportes": "1018",
+  "personas-mayores": "1218",
+  "ciencias": "219",
+  "familias": "218",
+  "regimen-interno": "220",
+  "emergencias": "1066"
+};
+async function proyectosComisionGuardados(comisionAppId, nombre) {
+  const { leerDoc: leerDoc2 } = await Promise.resolve().then(() => (init_firestoreRest(), firestoreRest_exports));
+  const d = await leerDoc2(`proyectos_comision/${comisionAppId}`).catch(() => null);
+  if (!d?.filas) return null;
+  if (Date.now() - Date.parse(d.actualizado || 0) > 7 * 864e5) return null;
+  const { proyectosDesdeFilasTramitacion: proyectosDesdeFilasTramitacion2 } = await Promise.resolve().then(() => (init_senadoService(), senadoService_exports));
+  return { proyectos: proyectosDesdeFilasTramitacion2(JSON.parse(d.filas), String(d.comiid || ""), nombre), actualizado: d.actualizado };
+}
 apiRouter.get("/comision/:id", async (req, res) => {
   const id = req.params.id;
   const forceRefresh = req.query.refresh === "true";
@@ -21242,38 +21521,6 @@ apiRouter.get("/comision/:id", async (req, res) => {
       }
     }
     if (matchDetalle.chamber === "CD" || matchDetalle.prefix === "cd-") {
-      const CAMARA_SLUG_TO_TRAMITACION_ID = {
-        "agricultura": "210",
-        "constitucion": "205",
-        "hacienda": "207",
-        "gobierno-interior": "203",
-        "trabajo-y-prevision": "213",
-        "educacion": "206",
-        "salud": "212",
-        "seguridad": "839",
-        "obras-publicas": "209",
-        "economia": "215",
-        "medio-ambiente": "211",
-        "mineria": "214",
-        "vivienda": "216",
-        "pesca": "439",
-        "mujeres-genero": "1121",
-        "defensa": "208",
-        "rree": "204",
-        // 217 es la antigua "Derechos Humanos, Nacionalidad y Ciudadanía" (sin proyectos desde 2018);
-        // la comisión vigente es "Derechos Humanos y Pueblos Originarios" (1155), según
-        // tramitacion.senado.cl ac=comisiones.
-        "derechos-humanos": "1155",
-        "desarrollo-social": "874",
-        "recursos-hidricos": "965",
-        "cultura": "760",
-        "deportes": "1018",
-        "personas-mayores": "1218",
-        "ciencias": "219",
-        "familias": "218",
-        "regimen-interno": "220",
-        "emergencias": "1066"
-      };
       const camaraComiId = CAMARA_SLUG_TO_TRAMITACION_ID[matchDetalle.id];
       if (camaraComiId) {
         try {
@@ -21349,6 +21596,16 @@ apiRouter.get("/comision/:id", async (req, res) => {
     if (fullComision.proximaSesion && isSessionDatePassed(fullComision.proximaSesion.fecha)) {
       const futura = fullComision.sesiones.find((s) => s.fecha && !isSessionDatePassed(s.fecha));
       fullComision.proximaSesion = futura ? { ...futura } : void 0;
+    }
+    if (fullComision.proyectosFuente !== "vivo") {
+      const g = await proyectosComisionGuardados(fullComision.id, fullComision.nombre).catch(() => null);
+      if (g && g.proyectos.length) {
+        fullComision.proyectos = g.proyectos;
+        fullComision.proyectosContados = g.proyectos.length;
+        fullComision.proyectosIds = g.proyectos.map((p) => p.id);
+        fullComision.proyectosFuente = "vivo";
+        fullComision.proyectosActualizado = g.actualizado;
+      }
     }
     if (fullComision.proyectosFuente !== "vivo") {
       try {
