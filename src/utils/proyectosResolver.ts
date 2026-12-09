@@ -5,7 +5,9 @@
 
 import { Proyecto } from "../types";
 import { TODAS_COMISIONES_DETALLE, getProyectosForComision } from "../data/comisionesData";
-import { PROYECTOS_REALES_CHILE } from "../data/proyectosRealData";
+// La antigua "base maestra" precargada (proyectosRealData.ts) se eliminó: tenía resúmenes y materias generados,
+// no oficiales. Ahora la base es el listado oficial de mociones y mensajes de la Cámara (datos abiertos), que el
+// servidor registra aquí con registrarIndiceOficial(); el estado y la tramitación salen de la ficha oficial de cada uno.
 
 /**
  * Standard mapping of Chilean bulletin suffixes (-XX) to thematic commissions and subject areas.
@@ -60,18 +62,51 @@ export function esPatronBoletin(raw: string): boolean {
   return soloNumeros.length >= 3;
 }
 
+// ---------------------------------------------------------------------------
+// Listado oficial (opendata.camara.cl): boletín, título, fecha de ingreso, tipo y cámara de origen. Solo eso es
+// oficial en el listado: el estado, la etapa y la materia NO se deducen ("No informado" hasta abrir la ficha).
+// ---------------------------------------------------------------------------
+let indiceOficial: Proyecto[] = [];
+export type ItemIndiceOficial = [string, string, string, string, string?];
+export function proyectoDesdeIndice(x: ItemIndiceOficial): Proyecto {
+  const { formatted, baseNum } = formatBulletinNumber(x[0]);
+  return {
+    id: formatted,
+    titulo: x[1],
+    resumen: "",
+    estado: "No informado",
+    etapa: "No informado",
+    fechaIngreso: x[2] || "",
+    materia: "No informada",
+    autores: "No informado",
+    iniciativa: /mensaje/i.test(x[3] || "") ? "Mensaje" : "Moción",
+    patrocinantes: 0,
+    urgencia: "No informada",
+    camaraOrigen: x[4] === "Senado" ? "Senado" : x[4] === "Diputados" ? "Diputados" : "No informado",
+    comisionActual: "No informada",
+    comisionesHistoricas: [],
+    linkCongreso: `https://tramitacion.senado.cl/appsenado/templates/tramitacion/index.php?boletin_ini=${encodeURIComponent(baseNum)}`,
+    timeline: [],
+    documentos: [],
+    votaciones: [],
+    fuente: "listado oficial de la Cámara (datos abiertos)",
+  } as Proyecto;
+}
+export function registrarIndiceOficial(items: ItemIndiceOficial[]) {
+  indiceOficial = items.filter((x) => x && x[0] && x[1]).map(proyectoDesdeIndice);
+}
+export const indiceOficialRegistrado = () => indiceOficial.length > 0;
+
 /**
  * Returns the entire master consolidated list of all real Chilean legislative projects.
  */
 export function getAllMasterProyectos(): Proyecto[] {
   const allMap = new Map<string, Proyecto>();
 
-  // 1. Add real legislative projects from official Senate database
-  for (const p of PROYECTOS_REALES_CHILE) {
+  // 1. Listado oficial de la Cámara (si ya se registró en este proceso).
+  for (const p of indiceOficial) {
     const cleanId = cleanBulletin(p.id);
-    if (!allMap.has(cleanId)) {
-      allMap.set(cleanId, p);
-    }
+    if (!allMap.has(cleanId)) allMap.set(cleanId, p);
   }
 
   // 2. Add commission-indexed projects

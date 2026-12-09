@@ -6,14 +6,14 @@ import { leerDoc, escribirDoc } from "./firestoreRest";
 
 const WS = "https://opendata.camara.cl/camaradiputados/WServices/WSLegislativo.asmx";
 const DESDE_ANIO = 2014;
-export type ItemIndice = [string, string, string, string]; // boletín, título, fecha (AAAA-MM-DD), tipo
+export type ItemIndice = [string, string, string, string, string?]; // boletín, título, fecha (AAAA-MM-DD), tipo, cámara de origen
 
 const decod = (s: string) => s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/&quot;/g, '"');
 export function parsearListado(xml: string): ItemIndice[] {
   return Array.from(xml.matchAll(/<ProyectoLey>([\s\S]*?)<\/ProyectoLey>/g)).map((m) => {
     const b = m[1];
     const t = (tag: string) => decod((b.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([^<]*)</${tag}>`)) || [])[1] || "").trim();
-    return [t("NumeroBoletin"), t("Nombre"), t("FechaIngreso").slice(0, 10), t("TipoIniciativa")] as ItemIndice;
+    return [t("NumeroBoletin"), t("Nombre"), t("FechaIngreso").slice(0, 10), t("TipoIniciativa"), /senado/i.test(t("CamaraOrigen")) ? "Senado" : /c[aá]mara|diputad/i.test(t("CamaraOrigen")) ? "Diputados" : ""] as ItemIndice;
   }).filter((x) => /^\d{3,6}-\d{1,2}$/.test(x[0]) && x[1]);
 }
 
@@ -40,12 +40,13 @@ export async function indiceProyectos(): Promise<{ items: ItemIndice[]; faltan: 
     while (cola.length) {
       const a = cola.shift()!;
       const doc: any = await leerDoc(`indice_proyectos/a${a}`).catch(() => null);
-      const vigente = doc?.items && (a < actual - 1 || (doc.actualizado && Date.now() - Date.parse(doc.actualizado) < 24 * 3600 * 1000));
+      // v2: incluye la cámara de origen (los guardados antes se vuelven a leer una vez).
+      const vigente = doc?.items && Number(doc.v || 1) >= 2 && (a < actual - 1 || (doc.actualizado && Date.now() - Date.parse(doc.actualizado) < 24 * 3600 * 1000));
       if (vigente) { items.push(...JSON.parse(doc.items)); continue; }
       try {
         const lista = await listadoAnio(a);
         items.push(...lista);
-        await escribirDoc(`indice_proyectos/a${a}`, { items: JSON.stringify(lista), actualizado: new Date().toISOString(), total: lista.length }).catch(() => undefined);
+        await escribirDoc(`indice_proyectos/a${a}`, { items: JSON.stringify(lista), actualizado: new Date().toISOString(), total: lista.length, v: 2 }).catch(() => undefined);
       } catch {
         if (doc?.items) items.push(...JSON.parse(doc.items)); else faltan.push(a);
       }

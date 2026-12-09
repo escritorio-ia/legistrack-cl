@@ -22,7 +22,13 @@ import {
   generateFullComisionData
 } from "../../src/data/comisionesData";
 import { performUnifiedSearch } from "../../src/utils/searchEngine";
-import { resolveProyecto, getAllMasterProyectos } from "../../src/utils/proyectosResolver";
+import { resolveProyecto, getAllMasterProyectos, registrarIndiceOficial, indiceOficialRegistrado } from "../../src/utils/proyectosResolver";
+/** Registra (una vez por instancia) el listado oficial de proyectos de la Cámara como base de búsqueda. */
+async function asegurarIndiceOficial() {
+  if (indiceOficialRegistrado()) return;
+  try { const { indiceProyectos } = await import("../services/relacionadosService"); registrarIndiceOficial((await indiceProyectos()).items as any); }
+  catch { /* sin listado: se usa lo demás (Senado en vivo, listas por comisión) */ }
+}
 import { compareSesionesDesc, isSessionDatePassed, mergeSesionesDuplicadas } from "../../src/utils/dateUtils";
 import {
   fetchProyectoFromSenado,
@@ -252,6 +258,7 @@ apiRouter.get("/health", async (req: Request, res: Response) => {
 apiRouter.get("/proyectos", async (req: Request, res: Response) => {
   const { query, estado, camara, materia, urgencia, origen, solo_vigentes, con_if, page = 1, limit = 10 } = req.query;
 
+  await asegurarIndiceOficial();
   const masterProyectos = getAllMasterProyectos();
   const listadoSenado = await fetchProyectosListadoFromSenado();
   const proyectosSenado = listadoSenado.map(listadoToProyecto);
@@ -1845,6 +1852,7 @@ apiRouter.get("/global-search", async (req: Request, res: Response) => {
     return res.json({ proyectos: [], comisiones: [], autores: [], documentos: [], comparada: [] });
   }
 
+  await asegurarIndiceOficial();
   const unified = performUnifiedSearch(rawQ);
   const q = rawQ.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
 
