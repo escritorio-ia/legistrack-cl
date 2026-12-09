@@ -424,6 +424,13 @@ apiRouter.get("/proyecto/:id", async (req: Request, res: Response) => {
 // fabricado que se usaba antes. Requiere que exista un informe .docx real
 // para la comisión pedida; si no existe, se informa explícitamente en vez de
 // simular contenido.
+// Estado de las claves de IA (sin gastar consultas).
+apiRouter.get("/ia/estado", async (_req: Request, res: Response) => {
+  const { estadoOpenAI } = await import("../services/openaiService");
+  const { clavesGemini } = await import("../services/geminiClaves");
+  res.json({ gemini: { claves: clavesGemini(false).length, clavesVideo: clavesGemini(true).length }, openai: await estadoOpenAI() });
+});
+
 // Informe de sesión desde el acta oficial (sin video).
 apiRouter.post("/sesion/informe-acta", async (req: Request, res: Response) => {
   try {

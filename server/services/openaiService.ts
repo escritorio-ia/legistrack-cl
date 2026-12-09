@@ -87,3 +87,15 @@ export async function openaiTexto(prompt: string, maxTokens = 2000): Promise<{ o
   if (!(await cupo())) return { ok: false, motivo: `OpenAI: tope diario de ${topeDia()} consultas alcanzado.` };
   return llamar({ model: await modelo(), max_completion_tokens: Math.max(maxTokens, 1000), messages: [{ role: "user", content: prompt }] }, 90_000);
 }
+
+
+/** Estado de la clave de OpenAI sin gastar consultas: lista de modelos de la cuenta y consultas del día. */
+export async function estadoOpenAI() {
+  if (!openaiConfigurado()) return { configurado: false, mensaje: "No hay OPENAI_API_KEY en este despliegue." };
+  const d: any = await leerDoc(`registro_indice/openai_${hoyChile()}`).catch(() => null);
+  try {
+    const r = await fetch("https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${clave()}` }, signal: AbortSignal.timeout(15000) });
+    if (!r.ok) return { configurado: true, ok: false, mensaje: `OpenAI respondió HTTP ${r.status}: ${(await r.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200)}`, consultasHoy: Number(d?.consultas || 0), tope: topeDia() };
+    return { configurado: true, ok: true, modelo: await modelo(), consultasHoy: Number(d?.consultas || 0), tope: topeDia(), mensaje: "La clave es válida (la lista de modelos no confirma saldo: eso se ve en la primera consulta real)." };
+  } catch (e: any) { return { configurado: true, ok: false, mensaje: `Sin respuesta de OpenAI (${e?.message || e}).` }; }
+}

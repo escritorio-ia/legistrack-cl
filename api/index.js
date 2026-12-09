@@ -169614,6 +169614,13 @@ var init_cacheService = __esm({
 });
 
 // server/services/geminiClaves.ts
+var geminiClaves_exports = {};
+__export(geminiClaves_exports, {
+  apartarClave: () => apartarClave,
+  clavesDisponibles: () => clavesDisponibles,
+  clavesGemini: () => clavesGemini,
+  esAgotamiento: () => esAgotamiento
+});
 function clavesGemini(video = false) {
   const l = [video ? process.env.GEMINI_VIDEO_API_KEY : void 0, process.env.GEMINI_API_KEY, process.env.GEMINI_API_KEY_RESPALDO].map((x) => String(x || "").trim()).filter(valida);
   return Array.from(new Set(l));
@@ -169718,6 +169725,7 @@ var init_firestoreRest = __esm({
 // server/services/openaiService.ts
 var openaiService_exports = {};
 __export(openaiService_exports, {
+  estadoOpenAI: () => estadoOpenAI,
   openaiConfigurado: () => openaiConfigurado,
   openaiJSON: () => openaiJSON,
   openaiTexto: () => openaiTexto
@@ -169795,6 +169803,17 @@ async function openaiTexto(prompt3, maxTokens = 2e3) {
   if (!openaiConfigurado()) return { ok: false, motivo: "OpenAI no configurado (OPENAI_API_KEY)." };
   if (!await cupo()) return { ok: false, motivo: `OpenAI: tope diario de ${topeDia()} consultas alcanzado.` };
   return llamar({ model: await modelo(), max_completion_tokens: Math.max(maxTokens, 1e3), messages: [{ role: "user", content: prompt3 }] }, 9e4);
+}
+async function estadoOpenAI() {
+  if (!openaiConfigurado()) return { configurado: false, mensaje: "No hay OPENAI_API_KEY en este despliegue." };
+  const d = await leerDoc(`registro_indice/openai_${hoyChile()}`).catch(() => null);
+  try {
+    const r = await fetch("https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${clave()}` }, signal: AbortSignal.timeout(15e3) });
+    if (!r.ok) return { configurado: true, ok: false, mensaje: `OpenAI respondi\xF3 HTTP ${r.status}: ${(await r.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200)}`, consultasHoy: Number(d?.consultas || 0), tope: topeDia() };
+    return { configurado: true, ok: true, modelo: await modelo(), consultasHoy: Number(d?.consultas || 0), tope: topeDia(), mensaje: "La clave es v\xE1lida (la lista de modelos no confirma saldo: eso se ve en la primera consulta real)." };
+  } catch (e) {
+    return { configurado: true, ok: false, mensaje: `Sin respuesta de OpenAI (${e?.message || e}).` };
+  }
 }
 var clave, openaiConfigurado, topeDia, hoyChile, modeloElegido;
 var init_openaiService = __esm({
@@ -200119,6 +200138,11 @@ apiRouter.get("/proyecto/:id", async (req, res) => {
     proyecto = resolveProyecto(idParam);
   }
   res.json(proyecto);
+});
+apiRouter.get("/ia/estado", async (_req, res) => {
+  const { estadoOpenAI: estadoOpenAI2 } = await Promise.resolve().then(() => (init_openaiService(), openaiService_exports));
+  const { clavesGemini: clavesGemini2 } = await Promise.resolve().then(() => (init_geminiClaves(), geminiClaves_exports));
+  res.json({ gemini: { claves: clavesGemini2(false).length, clavesVideo: clavesGemini2(true).length }, openai: await estadoOpenAI2() });
 });
 apiRouter.post("/sesion/informe-acta", async (req, res) => {
   try {
