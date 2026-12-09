@@ -165,7 +165,7 @@ export interface Comision {
   integrantes?: Integrante[];
   proyectos?: Proyecto[];
   /** "vivo": lista traída del listado oficial de tramitación; "referencia": datos locales precargados. */
-  proyectosFuente?: "vivo" | "referencia";
+  proyectosFuente?: "vivo" | "registro" | "sin_datos" | "referencia";
   temas?: string[];
   prmID?: string;
   telefono?: string;

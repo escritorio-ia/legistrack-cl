@@ -1450,6 +1450,32 @@ apiRouter.get("/comision/:id", async (req: Request, res: Response) => {
       fullComision.proximaSesion = futura ? { ...futura } : undefined;
     }
 
+    // Sin listado oficial de tramitación: proyectos que la comisión trató según el registro oficial de sesiones
+    // (boletines de sus citaciones), con el título del listado oficial de la Cámara. Nada se inventa.
+    if (fullComision.proyectosFuente !== "vivo") {
+      try {
+        const sesiones = await sesionesRegistradasDeComision(fullComision.id);
+        const porBoletin = new Map<string, { veces: number; ultima: string; primera: string }>();
+        for (const se of sesiones) for (const b of se.boletines || []) {
+          const x = porBoletin.get(b) || { veces: 0, ultima: "", primera: "9999" };
+          x.veces++; if (se.fecha > x.ultima) x.ultima = se.fecha; if (se.fecha < x.primera) x.primera = se.fecha;
+          porBoletin.set(b, x);
+        }
+        if (porBoletin.size) {
+          await asegurarIndiceOficial();
+          const maestro = new Map(getAllMasterProyectos().map((p) => [p.id.replace(/[^0-9]/g, ""), p]));
+          const lista = Array.from(porBoletin.entries()).sort((a, b) => b[1].ultima.localeCompare(a[1].ultima)).map(([b, x]) => {
+            const base = maestro.get(b.replace(/[^0-9]/g, "")) || resolveProyecto(b);
+            return { ...base, comisionActual: fullComision.nombre, resumen: `Tratado en ${x.veces} ${x.veces === 1 ? "sesión" : "sesiones"} de la comisión según el registro oficial (${x.primera === x.ultima ? x.ultima : `${x.primera} a ${x.ultima}`}).` };
+          });
+          fullComision.proyectos = lista;
+          fullComision.proyectosContados = lista.length;
+          fullComision.proyectosIds = lista.map((p) => p.id);
+          fullComision.proyectosFuente = "registro" as any;
+        }
+      } catch { /* sin registro: la lista queda vacía */ }
+    }
+
     return res.json(fullComision);
   }
 
