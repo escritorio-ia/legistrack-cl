@@ -6,17 +6,19 @@ import crypto from "crypto";
 
 interface CuentaServicio { client_email: string; private_key: string; project_id?: string; token_uri?: string }
 let cuentaCache: CuentaServicio | null | undefined;
+export let problemaCuenta = "";
 export function cuentaServicio(): CuentaServicio | null {
   if (cuentaCache !== undefined) return cuentaCache;
-  const crudo = String(process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
-  if (!crudo) return (cuentaCache = null);
+  const crudo = String(process.env.FIREBASE_SERVICE_ACCOUNT || "").trim().replace(/^['"]|['"]$/g, "");
+  if (!crudo) { problemaCuenta = "La variable FIREBASE_SERVICE_ACCOUNT no existe en este despliegue."; return (cuentaCache = null); }
   try {
     const texto = crudo.startsWith("{") ? crudo : Buffer.from(crudo, "base64").toString("utf8");
     const c = JSON.parse(texto);
-    if (!c.client_email || !c.private_key) return (cuentaCache = null);
+    if (!c.client_email || !c.private_key) { problemaCuenta = `La variable existe (${crudo.length} caracteres), pero le faltan "client_email" o "private_key": ¿se pegó el archivo completo?`; return (cuentaCache = null); }
     c.private_key = String(c.private_key).replace(/\\n/g, "\n");
+    problemaCuenta = "";
     return (cuentaCache = c);
-  } catch { return (cuentaCache = null); }
+  } catch { problemaCuenta = `La variable existe (${crudo.length} caracteres), pero no es un JSON válido: ¿se pegó el archivo completo, desde { hasta }?`; return (cuentaCache = null); }
 }
 
 const b64url = (x: Buffer | string) => Buffer.from(x).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");

@@ -192932,17 +192932,26 @@ import express from "express";
 // server/services/credencialGoogle.ts
 import crypto from "crypto";
 var cuentaCache;
+var problemaCuenta = "";
 function cuentaServicio() {
   if (cuentaCache !== void 0) return cuentaCache;
-  const crudo = String(process.env.FIREBASE_SERVICE_ACCOUNT || "").trim();
-  if (!crudo) return cuentaCache = null;
+  const crudo = String(process.env.FIREBASE_SERVICE_ACCOUNT || "").trim().replace(/^['"]|['"]$/g, "");
+  if (!crudo) {
+    problemaCuenta = "La variable FIREBASE_SERVICE_ACCOUNT no existe en este despliegue.";
+    return cuentaCache = null;
+  }
   try {
     const texto = crudo.startsWith("{") ? crudo : Buffer.from(crudo, "base64").toString("utf8");
     const c = JSON.parse(texto);
-    if (!c.client_email || !c.private_key) return cuentaCache = null;
+    if (!c.client_email || !c.private_key) {
+      problemaCuenta = `La variable existe (${crudo.length} caracteres), pero le faltan "client_email" o "private_key": \xBFse peg\xF3 el archivo completo?`;
+      return cuentaCache = null;
+    }
     c.private_key = String(c.private_key).replace(/\\n/g, "\n");
+    problemaCuenta = "";
     return cuentaCache = c;
   } catch {
+    problemaCuenta = `La variable existe (${crudo.length} caracteres), pero no es un JSON v\xE1lido: \xBFse peg\xF3 el archivo completo, desde { hasta }?`;
     return cuentaCache = null;
   }
 }
@@ -200217,9 +200226,11 @@ apiRouter.get("/firebase/token", (req, res) => {
   const token = tokenNavegador(sesionActual(req)?.u || "usuario");
   res.json(token ? { disponible: true, token } : { disponible: false, motivo: "Falta FIREBASE_SERVICE_ACCOUNT en Vercel." });
 });
-apiRouter.get("/firebase/estado", (_req, res) => {
+apiRouter.get("/firebase/estado", async (_req, res) => {
   const c = cuentaServicio();
-  res.json({ cuentaServicio: !!c, correo: c ? c.client_email.replace(/^(.{3}).*(@.*)$/, "$1\u2026$2") : null });
+  let acceso = "";
+  if (c) acceso = await tokenAcceso().then((t) => t ? "ok" : "sin token").catch((e) => e?.message || String(e));
+  res.json({ cuentaServicio: !!c, correo: c ? c.client_email.replace(/^(.{3}).*(@.*)$/, "$1\u2026$2") : null, accesoGoogle: c ? acceso : null, problema: c ? "" : problemaCuenta });
 });
 apiRouter.get("/ia/estado", async (_req, res) => {
   const { estadoOpenAI: estadoOpenAI2 } = await Promise.resolve().then(() => (init_openaiService(), openaiService_exports));

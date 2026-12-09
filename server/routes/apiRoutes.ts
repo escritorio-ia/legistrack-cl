@@ -1,4 +1,4 @@
-import { instalarCredencialFirestore, tokenNavegador, cuentaServicio } from "../services/credencialGoogle";
+import { instalarCredencialFirestore, tokenNavegador, cuentaServicio, problemaCuenta, tokenAcceso } from "../services/credencialGoogle";
 instalarCredencialFirestore();
 import { sincronizarRegistroSesiones, sesionesRegistradasDeBoletin, sesionesRegistradasDeComision } from "../services/registroSesionesService";
 import { exigirSesion, credencialesValidas, fijarSesion, cerrarSesion, sesionActual, authConfigurada, demasiadosIntentos, registrarFallo, limpiarFallos } from "../services/authService";
@@ -431,9 +431,11 @@ apiRouter.get("/firebase/token", (req: Request, res: Response) => {
   const token = tokenNavegador((sesionActual(req) as any)?.u || "usuario");
   res.json(token ? { disponible: true, token } : { disponible: false, motivo: "Falta FIREBASE_SERVICE_ACCOUNT en Vercel." });
 });
-apiRouter.get("/firebase/estado", (_req: Request, res: Response) => {
+apiRouter.get("/firebase/estado", async (_req: Request, res: Response) => {
   const c = cuentaServicio();
-  res.json({ cuentaServicio: !!c, correo: c ? c.client_email.replace(/^(.{3}).*(@.*)$/, "$1…$2") : null });
+  let acceso = "";
+  if (c) acceso = await tokenAcceso().then((t) => (t ? "ok" : "sin token")).catch((e: any) => e?.message || String(e));
+  res.json({ cuentaServicio: !!c, correo: c ? c.client_email.replace(/^(.{3}).*(@.*)$/, "$1…$2") : null, accesoGoogle: c ? acceso : null, problema: c ? "" : problemaCuenta });
 });
 
 // Estado de las claves de IA (sin gastar consultas).
