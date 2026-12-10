@@ -20827,7 +20827,7 @@ apiRouter.get("/proyectos", async (req, res) => {
       let pts = 0;
       if (normasQ.length) {
         const normasP = normasEnTitulo2(p.titulo || "");
-        if (!normasQ.every((n) => normasP.includes(n))) return false;
+        if (!normasQ.every((n) => normasP.some((m) => n === m || n.startsWith(`${m} `) || m.startsWith(`${n} `)))) return false;
         pts += 50;
       }
       if (palabrasQ.length) {

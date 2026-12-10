@@ -329,7 +329,8 @@ apiRouter.get("/proyectos", async (req: Request, res: Response) => {
       let pts = 0;
       if (normasQ.length) {
         const normasP = normasEnTitulo(p.titulo || "");
-        if (!normasQ.every((n) => normasP.includes(n))) return false;
+        // "Código del Trabajo teletrabajo" también calza con "Código del Trabajo": basta que una norma empiece con la otra.
+        if (!normasQ.every((n) => normasP.some((m) => n === m || n.startsWith(`${m} `) || m.startsWith(`${n} `)))) return false;
         pts += 50;
       }
       if (palabrasQ.length) {
