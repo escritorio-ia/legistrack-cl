@@ -462,8 +462,8 @@ async function sincronizarFichasProyectos(forzar = false) {
       const cabeza = new TextDecoder("latin1").decode(bytes.slice(0, 300));
       const charset = ((r.headers.get("content-type") || "").match(/charset=([\w-]+)/i) || cabeza.match(/encoding=["']([\w-]+)/i) || [])[1] || "utf-8";
       let xml; try { xml = new TextDecoder(charset).decode(bytes); } catch { xml = new TextDecoder("utf-8").decode(bytes); }
-      if (!xml.includes("<proyecto>")) { errores++; continue; }
-      const j = await enviar("/api/proyectos/fichas/importar", { boletin: b, xml });
+      // Aunque no traiga <proyecto>, se envía: la app la marca como fallida y no la vuelve a pedir por 3 días.
+      const j = await enviar("/api/proyectos/fichas/importar", { boletin: b, xml: xml.includes("<proyecto>") ? xml : "" });
       if (j.ok) { ok++; if (j.cambio) cambios++; } else errores++;
     } catch { errores++; }
     await chrome.storage.local.set({ fichasEnCurso: Date.now() });

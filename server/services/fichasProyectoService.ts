@@ -18,13 +18,14 @@ export function boletinNormal(b: string): string {
   return m ? `${m[1]}-${m[2].padStart(2, "0")}` : "";
 }
 
-async function leerIndice(): Promise<{ mapa: Record<string, string>; solicitudes: string[] }> {
+type Indice = { mapa: Record<string, string>; solicitudes: string[]; fallidos: Record<string, string> };
+async function leerIndice(): Promise<Indice> {
   const d: any = await leerDoc(INDICE).catch(() => null);
   const json = (t: any, def: any) => { try { return t ? JSON.parse(t) : def; } catch { return def; } };
-  return { mapa: json(d?.mapa, {}), solicitudes: json(d?.solicitudes, []) };
+  return { mapa: json(d?.mapa, {}), solicitudes: json(d?.solicitudes, []), fallidos: json(d?.fallidos, {}) };
 }
-async function guardarIndice(i: { mapa: Record<string, string>; solicitudes: string[] }) {
-  await escribirDoc(INDICE, { mapa: JSON.stringify(i.mapa), solicitudes: JSON.stringify(i.solicitudes.slice(0, 300)), actualizado: new Date().toISOString() });
+async function guardarIndice(i: Indice) {
+  await escribirDoc(INDICE, { mapa: JSON.stringify(i.mapa), solicitudes: JSON.stringify(i.solicitudes.slice(0, 300)), fallidos: JSON.stringify(i.fallidos), actualizado: new Date().toISOString() });
 }
 
 export async function fichaGuardada(boletin: string): Promise<{ proyecto: Proyecto; actualizado: string } | null> {
@@ -65,7 +66,8 @@ export async function boletinesPendientes(n = 60): Promise<{ boletines: string[]
     }
   }
   const delRegistro = Array.from(ultima.entries()).sort((a, b) => b[1].localeCompare(a[1])).map(([b]) => b);
-  const vencida = (b: string, dias: number) => { const f = i.mapa[b]; return !f || Date.now() - Date.parse(f) > dias * 86400000; };
+  // Una ficha que el Senado no entregó se vuelve a intentar a los 3 días (no tapa la fila).
+  const vencida = (b: string, dias: number) => { const f = i.mapa[b], x = i.fallidos[b]; if (x && Date.now() - Date.parse(x) < 3 * 86400000) return false; return !f || Date.now() - Date.parse(f) > dias * 86400000; };
   const lista = Array.from(new Set([...i.solicitudes.filter((b) => vencida(b, 1)), ...delRegistro.filter((b) => vencida(b, DIAS_VIGENCIA))]));
   return { boletines: lista.slice(0, Math.max(1, Math.min(n, 150))), conFicha: Object.keys(i.mapa).length, candidatos: new Set([...i.solicitudes, ...delRegistro]).size };
 }
@@ -90,8 +92,9 @@ export async function importarFicha(boletin: string, xml: string): Promise<{ ok:
   const b = boletinNormal(boletin);
   if (!b) return { ok: false, motivo: "Boletín no válido." };
   const p = proyectoDesdeXmlSenado(String(xml || ""), b.split("-")[0]);
-  if (!p || !p.titulo) return { ok: false, motivo: "La ficha del Senado no trae datos legibles." };
-  if (boletinNormal(p.id) !== b) return { ok: false, motivo: `La ficha recibida es de otro boletín (${p.id}).` };
+  const fallo = async (motivo: string) => { const i = await leerIndice(); i.fallidos[b] = new Date().toISOString(); i.solicitudes = i.solicitudes.filter((x) => x !== b); await guardarIndice(i); return { ok: false, motivo }; };
+  if (!p || !p.titulo) return fallo("La ficha del Senado no trae datos legibles.");
+  if (boletinNormal(p.id) !== b) return fallo(`La ficha recibida es de otro boletín (${p.id}).`);
   const ahora = new Date().toISOString();
   const previa = await fichaGuardada(b);
   let cambio = false;
@@ -108,6 +111,7 @@ export async function importarFicha(boletin: string, xml: string): Promise<{ ok:
   const i = await leerIndice();
   i.mapa[b] = ahora;
   i.solicitudes = i.solicitudes.filter((x) => x !== b);
+  delete i.fallidos[b];
   await guardarIndice(i);
   return { ok: true, cambio };
 }

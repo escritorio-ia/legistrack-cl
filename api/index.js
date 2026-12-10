@@ -13194,10 +13194,10 @@ async function leerIndice() {
       return def;
     }
   };
-  return { mapa: json(d?.mapa, {}), solicitudes: json(d?.solicitudes, []) };
+  return { mapa: json(d?.mapa, {}), solicitudes: json(d?.solicitudes, []), fallidos: json(d?.fallidos, {}) };
 }
 async function guardarIndice(i) {
-  await escribirDoc(INDICE2, { mapa: JSON.stringify(i.mapa), solicitudes: JSON.stringify(i.solicitudes.slice(0, 300)), actualizado: (/* @__PURE__ */ new Date()).toISOString() });
+  await escribirDoc(INDICE2, { mapa: JSON.stringify(i.mapa), solicitudes: JSON.stringify(i.solicitudes.slice(0, 300)), fallidos: JSON.stringify(i.fallidos), actualizado: (/* @__PURE__ */ new Date()).toISOString() });
 }
 async function fichaGuardada(boletin) {
   const b = boletinNormal(boletin);
@@ -13238,7 +13238,8 @@ async function boletinesPendientes(n = 60) {
   }
   const delRegistro = Array.from(ultima2.entries()).sort((a, b) => b[1].localeCompare(a[1])).map(([b]) => b);
   const vencida = (b, dias2) => {
-    const f = i.mapa[b];
+    const f = i.mapa[b], x = i.fallidos[b];
+    if (x && Date.now() - Date.parse(x) < 3 * 864e5) return false;
     return !f || Date.now() - Date.parse(f) > dias2 * 864e5;
   };
   const lista3 = Array.from(/* @__PURE__ */ new Set([...i.solicitudes.filter((b) => vencida(b, 1)), ...delRegistro.filter((b) => vencida(b, DIAS_VIGENCIA))]));
@@ -13257,8 +13258,15 @@ async function importarFicha(boletin, xml) {
   const b = boletinNormal(boletin);
   if (!b) return { ok: false, motivo: "Bolet\xEDn no v\xE1lido." };
   const p = proyectoDesdeXmlSenado(String(xml || ""), b.split("-")[0]);
-  if (!p || !p.titulo) return { ok: false, motivo: "La ficha del Senado no trae datos legibles." };
-  if (boletinNormal(p.id) !== b) return { ok: false, motivo: `La ficha recibida es de otro bolet\xEDn (${p.id}).` };
+  const fallo = async (motivo) => {
+    const i2 = await leerIndice();
+    i2.fallidos[b] = (/* @__PURE__ */ new Date()).toISOString();
+    i2.solicitudes = i2.solicitudes.filter((x) => x !== b);
+    await guardarIndice(i2);
+    return { ok: false, motivo };
+  };
+  if (!p || !p.titulo) return fallo("La ficha del Senado no trae datos legibles.");
+  if (boletinNormal(p.id) !== b) return fallo(`La ficha recibida es de otro bolet\xEDn (${p.id}).`);
   const ahora = (/* @__PURE__ */ new Date()).toISOString();
   const previa = await fichaGuardada(b);
   let cambio = false;
@@ -13275,6 +13283,7 @@ async function importarFicha(boletin, xml) {
   const i = await leerIndice();
   i.mapa[b] = ahora;
   i.solicitudes = i.solicitudes.filter((x) => x !== b);
+  delete i.fallidos[b];
   await guardarIndice(i);
   return { ok: true, cambio };
 }
