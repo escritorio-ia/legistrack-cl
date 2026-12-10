@@ -4,6 +4,7 @@
  */
 
 import InventarioDatos from "../components/InventarioDatos";
+import SaludFuentes from "../components/SaludFuentes";
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
@@ -174,6 +175,7 @@ export default function SettingsView({
       className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 lg:px-8 py-5 sm:py-8 flex flex-col gap-6"
     >
       {/* Inventario de datos cargados */}
+      <SaludFuentes />
       <InventarioDatos />
 
       {/* Settings Header */}

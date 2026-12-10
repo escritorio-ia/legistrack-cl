@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { Alerta, Proyecto } from "../types";
 import { getAllMasterProyectos } from "../utils/proyectosResolver";
+import SaludFuentes from "../components/SaludFuentes";
 import {
   getTopicosAlertasFromFirestore,
   saveTopicosAlertasToFirestore,
@@ -154,6 +155,7 @@ export default function AlertasView({ followedProys = [], toggleFollowProy }: Al
       transition={{ duration: 0.3 }}
       className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 lg:px-8 py-5 sm:py-8 flex flex-col gap-6"
     >
+      <SaludFuentes soloProblemas />
       {/* Intro Layout header */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4" id="alerts-header">
         <div>

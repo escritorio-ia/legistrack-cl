@@ -585,6 +585,12 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
   } catch (err: any) { res.status(500).json({ ok: false, error: err?.message || String(err) }); }
 });
 
+// Salud de las fuentes: qué dato dejó de llegar y qué hacer.
+apiRouter.get("/salud-fuentes", async (_req: Request, res: Response) => {
+  try { const { saludFuentes } = await import("../services/saludFuentesService"); res.json(await saludFuentes()); }
+  catch (err: any) { res.status(500).json({ fuentes: [], error: err?.message || String(err) }); }
+});
+
 // Última sesión de comisión (registro oficial) de una lista de boletines: para "Mis proyectos".
 apiRouter.get("/proyectos/actividad", async (req: Request, res: Response) => {
   try {

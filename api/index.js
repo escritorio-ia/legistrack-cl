@@ -13480,6 +13480,62 @@ var init_inventarioService = __esm({
   }
 });
 
+// server/services/saludFuentesService.ts
+var saludFuentesService_exports = {};
+__export(saludFuentesService_exports, {
+  saludFuentes: () => saludFuentes
+});
+async function saludFuentes() {
+  const out = [];
+  const reloj = "Revise que el navegador con la extensi\xF3n est\xE9 abierto y la extensi\xF3n activa (chrome://extensions).";
+  const [indice, listas, inv] = await Promise.all([
+    leerDoc("fichas_proyecto_indice/estado").catch(() => null),
+    consultar({ from: [{ collectionId: "proyectos_comision" }], select: { fields: [{ fieldPath: "actualizado" }] }, limit: 200 }).catch(() => []),
+    Promise.resolve().then(() => (init_inventarioService(), inventarioService_exports)).then((m) => m.inventarioDatos()).catch(() => null)
+  ]);
+  let fichas = 0;
+  try {
+    fichas = Object.keys(JSON.parse(String(indice?.mapa || "{}"))).length;
+  } catch {
+  }
+  out.push(porTiempo("Fichas de proyectos (extensi\xF3n)", indice?.actualizado || null, 6, `${fichas} fichas oficiales guardadas`, `La extensi\xF3n env\xEDa 60 fichas cada 2 horas. ${reloj}`));
+  const ultLista = listas.map((f) => String(camposAObjeto(f.datos).actualizado || "")).filter(Boolean).sort().pop() || null;
+  out.push(porTiempo("Proyectos por comisi\xF3n (extensi\xF3n)", ultLista, 36, `${listas.length} comisiones con lista oficial`, `Se actualizan una vez al d\xEDa. ${reloj}`));
+  out.push(porTiempo("Actas de la C\xE1mara (extensi\xF3n)", inv?.ultimas?.actaCamara || null, 48, `${inv?.totales?.camaraActas ?? "\u2014"} actas`, `La revisi\xF3n diaria de la C\xE1mara las trae. ${reloj}`));
+  const tr = inv?.transcripcion;
+  if (tr) {
+    const sinCredito = tr.ultimoPaso?.accion === "sin_credito";
+    out.push({
+      fuente: "Transcripci\xF3n autom\xE1tica (Gemini)",
+      ultima: tr.ultimoPaso?.fecha || null,
+      estado: !tr.activa ? "atrasada" : sinCredito ? "falla" : "ok",
+      detalle: sinCredito ? "Gemini sin saldo: la transcripci\xF3n est\xE1 en pausa" : tr.activa ? "activa" : "detenida",
+      accion: sinCredito ? "Recargar el saldo en Google AI Studio." : !tr.activa ? "Iniciarla desde la extensi\xF3n o Configuraci\xF3n." : void 0
+    });
+  }
+  const od = inv?.opendataCamara;
+  if (od) out.push({
+    fuente: "Datos abiertos de la C\xE1mara (asistencia)",
+    ultima: inv?.ultimas?.opendataCamara || null,
+    estado: od.sesiones ? "ok" : "falla",
+    detalle: od.sesiones ? `${od.sesiones} sesiones sincronizadas` : `el servicio responde con error${od.ultimoError ? ` (${od.ultimoError})` : ""}`,
+    accion: od.sesiones ? void 0 : "Es una falla del servicio de la C\xE1mara; se reintenta solo."
+  });
+  return { generado: (/* @__PURE__ */ new Date()).toISOString(), fuentes: out };
+}
+var horasDesde, txtHoras, porTiempo;
+var init_saludFuentesService = __esm({
+  "server/services/saludFuentesService.ts"() {
+    init_firestoreRest();
+    horasDesde = (iso3) => iso3 ? (Date.now() - Date.parse(iso3)) / 36e5 : Infinity;
+    txtHoras = (h) => h === Infinity ? "nunca" : h < 1 ? "hace menos de 1 hora" : h < 48 ? `hace ${Math.round(h)} h` : `hace ${Math.round(h / 24)} d\xEDas`;
+    porTiempo = (fuente, ultima2, maxHoras, detalle, accion) => {
+      const h = horasDesde(ultima2);
+      return { fuente, ultima: ultima2, estado: h === Infinity ? "falla" : h > maxHoras * 3 ? "falla" : h > maxHoras ? "atrasada" : "ok", detalle: `${detalle} \xB7 \xFAltimo env\xEDo ${txtHoras(h)}`, accion: h > maxHoras ? accion : void 0 };
+    };
+  }
+});
+
 // server/services/alertasService.ts
 var alertasService_exports = {};
 __export(alertasService_exports, {
@@ -21043,6 +21099,14 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
     res.json({ ok: true, proyectos: filas.length, eventos });
   } catch (err) {
     res.status(500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+apiRouter.get("/salud-fuentes", async (_req, res) => {
+  try {
+    const { saludFuentes: saludFuentes2 } = await Promise.resolve().then(() => (init_saludFuentesService(), saludFuentesService_exports));
+    res.json(await saludFuentes2());
+  } catch (err) {
+    res.status(500).json({ fuentes: [], error: err?.message || String(err) });
   }
 });
 apiRouter.get("/proyectos/actividad", async (req, res) => {
