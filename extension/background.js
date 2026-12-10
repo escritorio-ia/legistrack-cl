@@ -438,7 +438,45 @@ async function sincronizarProyectosComisiones(forzar = false) {
   await registrar("proyectos", { ok: errores === 0, detalle: `${ok} comisiones · ${proyectos} proyectos${errores ? ` · ${errores} con error` : ""}` });
 }
 
-chrome.alarms.onAlarm.addListener((a) => { if (a.name === "camara-diaria") { revisionDiariaCamara(); sincronizarProyectosComisiones(); } });
+// ---------------------------------------------------------------------------
+// Fichas de tramitación de cada proyecto (estado, etapa, urgencia, autores, trámites): el servicio público del
+// Senado no responde a los servidores de la app, así que se piden desde aquí, de a pocas y con pausa.
+// Primero los proyectos abiertos en la app sin ficha; luego los tratados en comisión (se renuevan cada 7 días).
+// ---------------------------------------------------------------------------
+async function sincronizarFichasProyectos(forzar = false) {
+  const { fichasUltima = 0, fichasEnCurso = 0 } = await chrome.storage.local.get(["fichasUltima", "fichasEnCurso"]);
+  if (Date.now() - fichasEnCurso < 15 * 60 * 1000) return; // otra pasada en curso
+  if (!forzar && Date.now() - fichasUltima < 2 * 60 * 60 * 1000) return; // una pasada cada 2 horas
+  await chrome.storage.local.set({ fichasEnCurso: Date.now() });
+  const { app } = await config();
+  let lista = [];
+  try { lista = (await (await fetch(`${app}/api/proyectos/fichas/pendientes?n=60`)).json()).boletines || []; }
+  catch (e) { await registrar("fichas", { ok: false, detalle: `No se obtuvo la lista de proyectos: ${e.message}` }); await chrome.storage.local.set({ fichasEnCurso: 0 }); return; }
+  let ok = 0, errores = 0, cambios = 0;
+  for (const b of lista) {
+    try {
+      const digits = String(b).split("-")[0].replace(/\D/g, "");
+      const r = await fetch(`https://tramitacion.senado.cl/wspublico/tramitacion.php?boletin=${digits}`);
+      if (!r.ok) { errores++; continue; }
+      const bytes = await r.arrayBuffer();
+      const cabeza = new TextDecoder("latin1").decode(bytes.slice(0, 300));
+      const charset = ((r.headers.get("content-type") || "").match(/charset=([\w-]+)/i) || cabeza.match(/encoding=["']([\w-]+)/i) || [])[1] || "utf-8";
+      let xml; try { xml = new TextDecoder(charset).decode(bytes); } catch { xml = new TextDecoder("utf-8").decode(bytes); }
+      if (!xml.includes("<proyecto>")) { errores++; continue; }
+      const j = await enviar("/api/proyectos/fichas/importar", { boletin: b, xml });
+      if (j.ok) { ok++; if (j.cambio) cambios++; } else errores++;
+    } catch { errores++; }
+    await chrome.storage.local.set({ fichasEnCurso: Date.now() });
+    await new Promise((res) => setTimeout(res, 1500)); // sin apuro: no cargar el sitio del Senado
+  }
+  await chrome.storage.local.set({ fichasUltima: Date.now(), fichasEnCurso: 0 });
+  await registrar("fichas", { ok: errores === 0, detalle: `${ok} fichas de proyectos${cambios ? ` · ${cambios} con cambios` : ""}${errores ? ` · ${errores} con error` : ""}` });
+}
+chrome.runtime.onMessage.addListener((msg, _s, responder) => {
+  if (msg?.tipo === "fichas-proyectos") { sincronizarFichasProyectos(true).then(() => responder({ ok: true })); return true; }
+});
+
+chrome.alarms.onAlarm.addListener((a) => { if (a.name === "camara-diaria") { revisionDiariaCamara(); sincronizarProyectosComisiones(); sincronizarFichasProyectos(); } });
 chrome.runtime.onMessage.addListener((msg, _s, responder) => {
   if (msg?.tipo === "proyectos-comisiones") { sincronizarProyectosComisiones(true).then(() => responder({ ok: true })); return true; }
 });

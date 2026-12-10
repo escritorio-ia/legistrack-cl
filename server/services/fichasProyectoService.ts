@@ -1,0 +1,113 @@
+/**
+ * Fichas oficiales de tramitación del Senado (wspublico/tramitacion.php), traídas por la extensión de Chrome
+ * porque el Senado no responde a los servidores de Vercel. Se guardan en `fichas_proyecto/{boletín}` y completan
+ * el estado, la etapa, la urgencia, los autores y la tramitación de los proyectos. Nada se supone: si no hay
+ * ficha guardada, el proyecto sigue mostrando "No informado".
+ */
+import { leerDoc, escribirDoc, consultar, camposAObjeto } from "./firestoreRest";
+import { proyectoDesdeXmlSenado } from "./senadoService";
+import type { Proyecto } from "../../src/types";
+
+const INDICE = "fichas_proyecto_indice/estado";
+const INICIO_PERIODO = "2026-03-11";
+const DIAS_VIGENCIA = 7;
+
+/** "16.962-1" / "16962-01" → "16962-01" (formato del registro de sesiones). */
+export function boletinNormal(b: string): string {
+  const m = String(b || "").replace(/\./g, "").match(/(\d{3,6})\s*-\s*(\d{1,2})/);
+  return m ? `${m[1]}-${m[2].padStart(2, "0")}` : "";
+}
+
+async function leerIndice(): Promise<{ mapa: Record<string, string>; solicitudes: string[] }> {
+  const d: any = await leerDoc(INDICE).catch(() => null);
+  const json = (t: any, def: any) => { try { return t ? JSON.parse(t) : def; } catch { return def; } };
+  return { mapa: json(d?.mapa, {}), solicitudes: json(d?.solicitudes, []) };
+}
+async function guardarIndice(i: { mapa: Record<string, string>; solicitudes: string[] }) {
+  await escribirDoc(INDICE, { mapa: JSON.stringify(i.mapa), solicitudes: JSON.stringify(i.solicitudes.slice(0, 300)), actualizado: new Date().toISOString() });
+}
+
+export async function fichaGuardada(boletin: string): Promise<{ proyecto: Proyecto; actualizado: string } | null> {
+  const b = boletinNormal(boletin);
+  if (!b) return null;
+  const d: any = await leerDoc(`fichas_proyecto/${b}`).catch(() => null);
+  if (!d?.proyecto) return null;
+  try { return { proyecto: JSON.parse(d.proyecto), actualizado: String(d.actualizado || "") }; } catch { return null; }
+}
+
+/** Un proyecto abierto en la app sin ficha: queda primero en la lista de la extensión. */
+export async function solicitarFicha(boletin: string): Promise<void> {
+  const b = boletinNormal(boletin);
+  if (!b) return;
+  const i = await leerIndice();
+  if (i.solicitudes.includes(b)) return;
+  const f = i.mapa[b];
+  if (f && Date.now() - Date.parse(f) < 86400000) return;
+  i.solicitudes.unshift(b);
+  await guardarIndice(i);
+}
+
+/** Boletines a pedir: primero los solicitados desde la app, luego los tratados en comisión desde el inicio del período (más recientes primero). */
+export async function boletinesPendientes(n = 60): Promise<{ boletines: string[]; conFicha: number; candidatos: number }> {
+  const i = await leerIndice();
+  const filas = await consultar({
+    from: [{ collectionId: "registro_sesiones" }],
+    select: { fields: [{ fieldPath: "boletines" }, { fieldPath: "fecha" }] },
+    where: { fieldFilter: { field: { fieldPath: "fecha" }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: INICIO_PERIODO } } },
+    limit: 6000,
+  }).catch(() => []);
+  const ultima = new Map<string, string>();
+  for (const f of filas) {
+    const d: any = camposAObjeto(f.datos);
+    for (const x of Array.isArray(d.boletines) ? d.boletines : []) {
+      const b = boletinNormal(x);
+      if (b && String(d.fecha || "") > (ultima.get(b) || "")) ultima.set(b, String(d.fecha || ""));
+    }
+  }
+  const delRegistro = Array.from(ultima.entries()).sort((a, b) => b[1].localeCompare(a[1])).map(([b]) => b);
+  const vencida = (b: string, dias: number) => { const f = i.mapa[b]; return !f || Date.now() - Date.parse(f) > dias * 86400000; };
+  const lista = Array.from(new Set([...i.solicitudes.filter((b) => vencida(b, 1)), ...delRegistro.filter((b) => vencida(b, DIAS_VIGENCIA))]));
+  return { boletines: lista.slice(0, Math.max(1, Math.min(n, 150))), conFicha: Object.keys(i.mapa).length, candidatos: new Set([...i.solicitudes, ...delRegistro]).size };
+}
+
+const CAMPOS = ["titulo", "estado", "etapa", "subetapa", "urgencia", "autores", "comisionActual"] as const;
+const camposResumen = (p: Proyecto) => Object.fromEntries(CAMPOS.map((k) => [k, String((p as any)[k] || "")]));
+let cacheResumen: { en: number; mapa: Map<string, Record<string, string>> } | null = null;
+
+/** Estado, etapa, urgencia, autores y comisión de todas las fichas guardadas (para el listado y sus filtros). */
+export async function resumenesFichas(): Promise<Map<string, Record<string, string>>> {
+  if (cacheResumen && Date.now() - cacheResumen.en < 10 * 60 * 1000) return cacheResumen.mapa;
+  const filas = await consultar({ from: [{ collectionId: "fichas_proyecto" }], select: { fields: [...CAMPOS, "actualizado"].map((f) => ({ fieldPath: f })) }, limit: 20000 }).catch(() => null);
+  if (!filas) return cacheResumen?.mapa || new Map();
+  const mapa = new Map<string, Record<string, string>>();
+  for (const f of filas) mapa.set(f.id, camposAObjeto(f.datos) as any);
+  cacheResumen = { en: Date.now(), mapa };
+  return mapa;
+}
+
+/** Guarda la ficha que envía la extensión. Un cambio de etapa, subetapa o urgencia queda como evento para las alertas. */
+export async function importarFicha(boletin: string, xml: string): Promise<{ ok: boolean; motivo?: string; cambio?: boolean }> {
+  const b = boletinNormal(boletin);
+  if (!b) return { ok: false, motivo: "Boletín no válido." };
+  const p = proyectoDesdeXmlSenado(String(xml || ""), b.split("-")[0]);
+  if (!p || !p.titulo) return { ok: false, motivo: "La ficha del Senado no trae datos legibles." };
+  if (boletinNormal(p.id) !== b) return { ok: false, motivo: `La ficha recibida es de otro boletín (${p.id}).` };
+  const ahora = new Date().toISOString();
+  const previa = await fichaGuardada(b);
+  let cambio = false;
+  if (previa) {
+    const resumen = (x: Proyecto) => [x.etapa, (x as any).subetapa || "", x.urgencia].join(" · ");
+    const antes = resumen(previa.proyecto), despues = resumen(p);
+    if (antes !== despues) {
+      cambio = true;
+      await escribirDoc(`eventos_proyectos/ficha_${b}_${ahora.slice(0, 10)}`, { boletin: b, comisionId: "", comision: "la tramitación oficial", tipo: "tramite", antes, despues, fecha: ahora }).catch(() => undefined);
+    }
+  }
+  await escribirDoc(`fichas_proyecto/${b}`, { proyecto: JSON.stringify(p), actualizado: ahora, ...camposResumen(p) });
+  cacheResumen = null;
+  const i = await leerIndice();
+  i.mapa[b] = ahora;
+  i.solicitudes = i.solicitudes.filter((x) => x !== b);
+  await guardarIndice(i);
+  return { ok: true, cambio };
+}

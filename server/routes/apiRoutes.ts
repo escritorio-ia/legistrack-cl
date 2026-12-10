@@ -266,6 +266,17 @@ apiRouter.get("/proyectos", async (req: Request, res: Response) => {
   for (const p of masterProyectos) byId.set(cleanBulletinNumber(p.id), p);
   for (const p of proyectosSenado) byId.set(cleanBulletinNumber(p.id), p);
   for (const p of liveDiscoveredProyectos) byId.set(cleanBulletinNumber(p.id), p);
+  // Fichas oficiales del Senado guardadas por la extensión: completan estado, etapa, urgencia, autores y comisión.
+  try {
+    const { resumenesFichas } = await import("../services/fichasProyectoService");
+    const fichas = await resumenesFichas();
+    if (fichas.size) for (const [k, p] of byId) {
+      const f = fichas.get(String(p.id || "").replace(/\./g, ""));
+      if (!f) continue;
+      const vacio = (v?: string) => !v || /^(no informad|sin informaci)/i.test(v);
+      byId.set(k, { ...p, titulo: f.titulo || p.titulo, estado: vacio(p.estado) ? f.estado || p.estado : p.estado, etapa: vacio(p.etapa) ? f.etapa || p.etapa : p.etapa, subetapa: (p as any).subetapa || f.subetapa, urgencia: vacio(p.urgencia) ? f.urgencia || p.urgencia : p.urgencia, autores: vacio(p.autores) ? f.autores || p.autores : p.autores, comisionActual: vacio(p.comisionActual) ? f.comisionActual || p.comisionActual : p.comisionActual } as Proyecto);
+    }
+  } catch { /* sin fichas guardadas: queda el listado */ }
 
   let filtered = Array.from(byId.values());
 
@@ -396,6 +407,14 @@ apiRouter.get("/proyecto/:id", async (req: Request, res: Response) => {
 
   let proyecto: Proyecto | undefined = liveDiscoveredProyectos.find(p => cleanBulletinNumber(p.id) === idClean);
 
+  // Ficha oficial del Senado guardada por la extensión en los últimos 3 días: se usa sin esperar al Senado,
+  // que desde Vercel suele no responder (y la espera haría que la app se rinda antes).
+  if (!proyecto && !forceSync) {
+    const { fichaGuardada } = await import("../services/fichasProyectoService");
+    const f = await fichaGuardada(idParam).catch(() => null);
+    if (f && Date.now() - Date.parse(f.actualizado) < 3 * 86400000) proyecto = { ...f.proyecto, fichaActualizada: f.actualizado } as any;
+  }
+
   if (!proyecto || forceSync) {
     // Tomar solo el número de boletín antes del guión (p. ej. "17006" de
     // "17.006-01"), no el ID completo sin puntos: incluir el sufijo de 2
@@ -417,6 +436,14 @@ apiRouter.get("/proyecto/:id", async (req: Request, res: Response) => {
         proyecto = liveProy;
       }
     }
+  }
+
+  // Ficha oficial del Senado guardada por la extensión (el Senado no responde a Vercel).
+  if (!proyecto) {
+    const { fichaGuardada, solicitarFicha } = await import("../services/fichasProyectoService");
+    const f = await fichaGuardada(idParam).catch(() => null);
+    if (f) proyecto = { ...f.proyecto, fichaActualizada: f.actualizado } as any;
+    else solicitarFicha(idParam).catch(() => undefined);
   }
 
   if (!proyecto) {
@@ -505,6 +532,25 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
     }
     await escribirDoc(`proyectos_comision/${comisionId}`, { filas: JSON.stringify(filas), comiid: String(body.comiid), actualizado: new Date().toISOString(), total: filas.length });
     res.json({ ok: true, proyectos: filas.length, eventos });
+  } catch (err: any) { res.status(500).json({ ok: false, error: err?.message || String(err) }); }
+});
+
+// Fichas de tramitación del Senado que la extensión debe traer (el Senado no responde a Vercel).
+apiRouter.get("/proyectos/fichas/pendientes", async (req: Request, res: Response) => {
+  try {
+    const { boletinesPendientes } = await import("../services/fichasProyectoService");
+    res.json(await boletinesPendientes(Number(req.query.n) || 60));
+  } catch (err: any) { res.status(500).json({ boletines: [], error: err?.message || String(err) }); }
+});
+apiRouter.post("/proyectos/fichas/importar", expressText({ type: "text/plain", limit: "5mb" }), async (req: Request, res: Response) => {
+  let body: any = req.body;
+  if (typeof body === "string") { try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); } }
+  const token = process.env.CITACIONES_IMPORT_TOKEN;
+  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importación inválido." });
+  try {
+    const { importarFicha } = await import("../services/fichasProyectoService");
+    const r = await importarFicha(String(body?.boletin || ""), String(body?.xml || ""));
+    res.status(r.ok ? 200 : 422).json(r);
   } catch (err: any) { res.status(500).json({ ok: false, error: err?.message || String(err) }); }
 });
 

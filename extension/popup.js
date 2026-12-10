@@ -5,8 +5,8 @@ function pintar(id, v) {
   el.textContent = `${v.ok ? "✓" : "✗"} ${v.detalle} · ${new Date(v.fecha).toLocaleString("es-CL")}`;
 }
 async function refrescar() {
-  const d = await chrome.storage.local.get(["senado", "camara", "sesiones", "resultados", "sala", "actas", "documentos", "proyectos"]);
-  pintar("senado", d.senado); pintar("camara", d.camara); pintar("sesiones", d.sesiones); pintar("resultados", d.resultados); pintar("sala", d.sala); pintar("actas", d.actas); pintar("documentos", d.documentos); pintar("proyectos", d.proyectos);
+  const d = await chrome.storage.local.get(["senado", "camara", "sesiones", "resultados", "sala", "actas", "documentos", "proyectos", "fichas"]);
+  pintar("senado", d.senado); pintar("camara", d.camara); pintar("sesiones", d.sesiones); pintar("resultados", d.resultados); pintar("sala", d.sala); pintar("actas", d.actas); pintar("documentos", d.documentos); pintar("proyectos", d.proyectos); pintar("fichas", d.fichas);
 }
 document.getElementById("sync").onclick = async () => {
   document.getElementById("senado").textContent = "Sincronizando…";
@@ -90,5 +90,11 @@ setInterval(() => rescateSenado("estado"), 5000);
 document.getElementById("proySync").onclick = async () => {
   document.getElementById("proyectos").textContent = "Leyendo las listas oficiales (toma unos minutos)…";
   await chrome.runtime.sendMessage({ tipo: "proyectos-comisiones" });
+  location.reload();
+};
+
+document.getElementById("fichasSync").onclick = async () => {
+  document.getElementById("fichas").textContent = "Leyendo las fichas oficiales (unos 2 minutos)…";
+  await chrome.runtime.sendMessage({ tipo: "fichas-proyectos" });
   location.reload();
 };

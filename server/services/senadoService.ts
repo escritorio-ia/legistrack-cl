@@ -383,6 +383,235 @@ export function estimarOrigenDetalle(
   };
 }
 
+/** Convierte el XML oficial de tramitación del Senado (wspublico/tramitacion.php) en la ficha del proyecto. */
+export function proyectoDesdeXmlSenado(xml: string, digits: string): Proyecto | null {
+
+  if (!xml.includes("<proyecto>")) return null;
+
+  // Los <LINK_*> del XML vienen con entidades HTML sin decodificar (ej.
+  // "...&amp;ac=getDocto&amp;iddocto=26409...") -- una URL asi es invalida
+  // para fetch(), aunque en un <a href> el navegador la decodifique solo
+  // y el problema pase desapercibido. extractTagUrl la decodifica.
+  const decodeXmlEntities = (s: string): string =>
+    s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
+
+  const extractTag = (source: string, tag: string): string => {
+    const match = source.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, "i"));
+    return match ? match[1].trim() : "";
+  };
+
+  const extractAll = (source: string, parentTag: string): string[] => {
+    const regex = new RegExp(`<${parentTag}>([\\s\\S]*?)</${parentTag}>`, "gi");
+    const matches = source.match(regex) || [];
+    return matches.map(m => m.replace(new RegExp(`^<${parentTag}>|</${parentTag}>$`, "gi"), "").trim());
+  };
+
+  const extractTagUrl = (source: string, tag: string): string => decodeXmlEntities(extractTag(source, tag));
+
+  const descBlock = extractTag(xml, "descripcion");
+  if (!descBlock) return null;
+
+  const boletin = extractTag(descBlock, "boletin");
+  const titulo = extractTag(descBlock, "titulo");
+  // La ficha entrega dd/mm/aaaa; se normaliza a ISO para que fechas y días en trámite se calculen bien.
+  const fechaIngreso = parseFechaChilena(extractTag(descBlock, "fecha_ingreso") || "");
+  
+  const iniciativaRaw = extractTag(descBlock, "iniciativa") || "Moción";
+  const iniciativa: "Moción" | "Mensaje" = (iniciativaRaw.toLowerCase().includes("mensaje")) ? "Mensaje" : "Moción";
+
+  // Si la ficha no informa la cámara de origen no se supone ninguna.
+  const camaraOrigenRaw = extractTag(descBlock, "camara_origen");
+  const camaraOrigen = (!camaraOrigenRaw.trim() ? "No informado"
+    : (camaraOrigenRaw.toLowerCase().includes("diputados") || camaraOrigenRaw.toLowerCase().includes("camara")) ? "Diputados" : "Senado") as "Diputados" | "Senado";
+
+  // Si la ficha no trae el campo de urgencia, queda "No informada"; si lo trae vacío o sin urgencia, "Sin urgencia".
+  const urgenciaRaw = extractTag(descBlock, "urgencia_actual");
+  let urgencia: Proyecto["urgencia"] = /<urgencia_actual[\s>/]/i.test(descBlock) ? "Sin urgencia" : "No informada";
+  const uLower = urgenciaRaw.toLowerCase();
+  if (uLower.includes("inmediata")) urgencia = "Discusión Inmediata";
+  else if (uLower.includes("suma")) urgencia = "Suma";
+  else if (uLower.includes("simple")) urgencia = "Simple";
+
+  const etapa = extractTag(descBlock, "etapa") || "No informada";
+  const subetapa = extractTag(descBlock, "subetapa") || "";
+  const estado = extractTag(descBlock, "estado") || "No informado";
+  const linkMocion = urlOficialSenado(extractTagUrl(descBlock, "link_mensaje_mocion")) || `https://tramitacion.senado.cl/wspublico/tramitacion.php?boletin=${digits}`;
+
+  const autoresBlock = extractTag(xml, "autores");
+  const autoresList = extractAll(autoresBlock, "autor").map(a => extractTag(a, "PARLAMENTARIO")).filter(Boolean);
+  const autores = autoresList.join(", ");
+  const patrocinantes = autoresList.length;
+
+  // Materia según el sufijo del boletín: en Chile el número tras el guión identifica
+  // la comisión a la que se dio cuenta del proyecto al ingresar (convención oficial).
+  // Antes se adivinaba por palabras del título y por defecto quedaba "Constitución".
+  const sufijo = (boletin.split("-")[1] || "").padStart(2, "0");
+  const mapeoSufijo = MATERIA_COMISION_MAP[sufijo];
+  const materia = mapeoSufijo ? mapeoSufijo.materia : "Sin clasificar";
+
+  let comisionActual = mapeoSufijo ? mapeoSufijo.comision : "No informada";
+  let siguienteSesion: string | undefined = undefined;
+
+  if (subetapa) {
+    const limpia = limpiarNombreComision(subetapa);
+    if (limpia) comisionActual = limpia;
+  }
+
+  const tramitacionBlock = extractTag(xml, "tramitacion");
+  const timeline: ActivityItem[] = extractAll(tramitacionBlock, "tramite").map((t, idx) => {
+    const desc = extractTag(t, "DESCRIPCIONTRAMITE");
+    const dLower = desc.toLowerCase();
+    let tipo: "ingreso" | "sesion" | "indicaciones" | "informe" | "acuerdo" | "alerta" = "sesion";
+    if (dLower.includes("ingreso")) tipo = "ingreso";
+    else if (dLower.includes("indicacion")) tipo = "indicaciones";
+    else if (dLower.includes("informe")) tipo = "informe";
+    else if (dLower.includes("acuerdo")) tipo = "acuerdo";
+
+    return {
+      id: `t-${digits}-${idx}`,
+      fecha: extractTag(t, "FECHA"),
+      titulo: extractTag(t, "ETAPDESCRIPCION") || "Trámite Legislativo",
+      descripcion: desc,
+      tipo,
+      boletinId: formatBoletin(boletin)
+    };
+  });
+
+  const documentos: any[] = [];
+  if (linkMocion) {
+    documentos.push({
+      id: `doc-${digits}-mocion`,
+      titulo: "Texto Oficial Mensaje / Moción de Ingreso",
+      tipo: "Moción",
+      fecha: fechaIngreso,
+      url: linkMocion
+    });
+  }
+
+  // Nombres de tag reales del XML (verificados contra la respuesta real del
+  // servicio): <LINK_INFORME>, <TRAMITE>, <FECHAINFORME> para informes;
+  // <LINK_OFICIO>, <TIPO>, <FECHA> para oficios. Los nombres usados antes
+  // (LINK, TIPODOC, FECHADEVOLUCION) no existen en la respuesta real, asi
+  // que "url" siempre quedaba vacio y estos documentos eran inutilizables.
+  const informesBlock = extractTag(xml, "informes");
+  if (informesBlock) {
+    extractAll(informesBlock, "informe").forEach((inf, idx) => {
+      const link = urlOficialSenado(extractTagUrl(inf, "LINK_INFORME"));
+      const tramite = extractTag(inf, "TRAMITE") || "Informe";
+      const etapa = extractTag(inf, "ETAPA") || "";
+      const fecha = parseFechaChilena(extractTag(inf, "FECHAINFORME") || "") || "";
+      documentos.push({
+        id: `doc-${digits}-inf-${idx}`,
+        titulo: `${tramite}${etapa ? ` (${etapa})` : ""}`,
+        tipo: "Informe",
+        fecha,
+        url: link
+      });
+    });
+  }
+
+  const oficiosBlock = extractTag(xml, "oficios");
+  if (oficiosBlock) {
+    const oficiosList = extractAll(oficiosBlock, "oficio");
+    oficiosList.forEach((of, idx) => {
+      const link = urlOficialSenado(extractTagUrl(of, "LINK_OFICIO"));
+      const tipoDoc = extractTag(of, "TIPO") || "Oficio";
+      const fecha = parseFechaChilena(extractTag(of, "FECHA") || "") || "";
+      const descripcion = extractTag(of, "DESCRIPCION");
+      documentos.push({
+        id: `doc-${digits}-of-${idx}`,
+        titulo: descripcion ? `${tipoDoc}: ${descripcion.slice(0, 80)}` : `${tipoDoc} de Trámite`,
+        tipo: "Oficio",
+        fecha,
+        url: link
+      });
+    });
+  }
+
+  const diasTramitacion = computeDiasTramitacion(fechaIngreso);
+  const diasTxt = diasTramitacion !== undefined ? ` Lleva ${diasTramitacion} día${diasTramitacion === 1 ? "" : "s"} en tramitación.` : "";
+  const MESES_ES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
+  const fIso = /^(\d{4})-(\d{2})-(\d{2})/.exec(fechaIngreso);
+  const fechaTxt = fIso ? `${parseInt(fIso[3], 10)} de ${MESES_ES[parseInt(fIso[2], 10) - 1]} de ${fIso[1]}` : fechaIngreso;
+  const camaraTxt = camaraOrigen === "Diputados" ? "la Cámara de Diputadas y Diputados" : camaraOrigen === "Senado" ? "el Senado" : "una cámara no informada en la ficha";
+  // "Apellido Apellido, Nombre" → "Nombre Apellido Apellido"
+  const autoresTxt = autoresList.map(a => { const m = a.match(/^([^,]+),\s*(.+)$/); return m ? `${m[2]} ${m[1]}` : a; }).join(", ");
+  const resumen = [
+    `${iniciativa === "Mensaje" ? "Mensaje presidencial" : "Moción parlamentaria"} ingresada el ${fechaTxt} en ${camaraTxt}.`,
+    materia !== "Sin clasificar" ? `Materia: ${materia}.` : "",
+    `Etapa actual: ${etapa}${subetapa ? ` (${subetapa.trim()})` : ""}; estado: ${estado.trim()}.`,
+    iniciativa === "Mensaje" ? "Autor: Presidente de la República." : (autoresTxt ? `Autores: ${autoresTxt}.` : ""),
+    diasTxt.trim()
+  ].filter(Boolean).join(" ");
+
+  const votaciones: VotacionItem[] = [];
+  const votacionesBlock = extractTag(xml, "votaciones");
+  if (votacionesBlock) {
+    const vots = extractAll(votacionesBlock, "votacion");
+    vots.forEach((v, idx) => {
+      const fecha = extractTag(v, "FECHA"); // sin fecha en la ficha: no se reemplaza por la de ingreso
+      const materiaVot = extractTag(v, "MATERIA") || "Materia no informada";
+      const si = parseInt(extractTag(v, "SI")) || 0;
+      const no = parseInt(extractTag(v, "NO")) || 0;
+      const abst = parseInt(extractTag(v, "ABSTENCION")) || 0;
+      const conteoInformado = ["SI", "NO", "ABSTENCION"].some(t => extractTag(v, t).trim() !== "");
+      const resultado = extractTag(v, "ETAPADESCRIPCION") || "Resultado no informado";
+      votaciones.push({
+        id: `v-${digits}-${idx}`,
+        fecha,
+        materia: materiaVot,
+        si,
+        no,
+        abstencios: abst,
+        conteoInformado,
+        resultado
+      });
+    });
+  }
+
+  const p: Proyecto = {
+    id: formatBoletin(boletin),
+    titulo,
+    resumen,
+    fechaIngreso,
+    iniciativa,
+    estado: estado.trim(),
+    urgencia,
+    camaraOrigen,
+    etapa,
+    subetapa: subetapa.trim(),
+    materia,
+    autores,
+    linkCongreso: linkMocion,
+    diasTramitacion,
+    timeline,
+    documentos,
+    votaciones,
+    patrocinantes,
+    comisionActual,
+    comisionesHistoricas: [comisionActual],
+    pasosComision: computePasosComision(timeline),
+    siguienteSesion,
+    // Quórum: la ficha no lo informa. Solo se indica cuando el título lo hace
+    // inequívoco (reforma constitucional); en otro caso queda sin informar.
+    quorum: /reforma constitucional|modifica la constituci[oó]n|carta fundamental/i.test(titulo)
+      ? estimarQuorum(titulo, materia)
+      : undefined,
+    // Ficha técnica: solo la generada por IA (más abajo); sin texto genérico de relleno.
+    fichaTecnica: undefined,
+    // Origen: solo lo que dice la ficha (mensaje = Presidente de la República;
+    // moción = sus autores). Sin ministerios supuestos.
+    origenDetalle: {
+      tipo: iniciativa === "Mensaje" ? "Mensaje Presidencial" : "Moción Parlamentaria",
+      patrocinadorPrincipal: iniciativa === "Mensaje"
+        ? "Presidente de la República"
+        : (autoresList[0] || "No informado en la ficha oficial")
+    }
+  };
+
+  return p;
+}
+
 export async function fetchProyectoFromSenado(boletinId: string): Promise<Proyecto | null> {
   const base = boletinId.split("-")[0];
   const digits = base.replace(/[^0-9]/g, "");
@@ -392,234 +621,10 @@ export async function fetchProyectoFromSenado(boletinId: string): Promise<Proyec
   return cache.wrap<Proyecto | null>(cacheKey, 15 * 60 * 1000, async () => {
     try {
       const url = `https://tramitacion.senado.cl/wspublico/tramitacion.php?boletin=${digits}`;
-      const response = await fetch(url, { signal: AbortSignal.timeout(8000) });
+      const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
       if (!response.ok) return null;
       const xml = await response.text();
-
-      if (!xml.includes("<proyecto>")) return null;
-
-      // Los <LINK_*> del XML vienen con entidades HTML sin decodificar (ej.
-      // "...&amp;ac=getDocto&amp;iddocto=26409...") -- una URL asi es invalida
-      // para fetch(), aunque en un <a href> el navegador la decodifique solo
-      // y el problema pase desapercibido. extractTagUrl la decodifica.
-      const decodeXmlEntities = (s: string): string =>
-        s.replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#39;/g, "'");
-
-      const extractTag = (source: string, tag: string): string => {
-        const match = source.match(new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`, "i"));
-        return match ? match[1].trim() : "";
-      };
-
-      const extractAll = (source: string, parentTag: string): string[] => {
-        const regex = new RegExp(`<${parentTag}>([\\s\\S]*?)</${parentTag}>`, "gi");
-        const matches = source.match(regex) || [];
-        return matches.map(m => m.replace(new RegExp(`^<${parentTag}>|</${parentTag}>$`, "gi"), "").trim());
-      };
-
-      const extractTagUrl = (source: string, tag: string): string => decodeXmlEntities(extractTag(source, tag));
-
-      const descBlock = extractTag(xml, "descripcion");
-      if (!descBlock) return null;
-
-      const boletin = extractTag(descBlock, "boletin");
-      const titulo = extractTag(descBlock, "titulo");
-      // La ficha entrega dd/mm/aaaa; se normaliza a ISO para que fechas y días en trámite se calculen bien.
-      const fechaIngreso = parseFechaChilena(extractTag(descBlock, "fecha_ingreso") || "");
-      
-      const iniciativaRaw = extractTag(descBlock, "iniciativa") || "Moción";
-      const iniciativa: "Moción" | "Mensaje" = (iniciativaRaw.toLowerCase().includes("mensaje")) ? "Mensaje" : "Moción";
-
-      // Si la ficha no informa la cámara de origen no se supone ninguna.
-      const camaraOrigenRaw = extractTag(descBlock, "camara_origen");
-      const camaraOrigen = (!camaraOrigenRaw.trim() ? "No informado"
-        : (camaraOrigenRaw.toLowerCase().includes("diputados") || camaraOrigenRaw.toLowerCase().includes("camara")) ? "Diputados" : "Senado") as "Diputados" | "Senado";
-
-      // Si la ficha no trae el campo de urgencia, queda "No informada"; si lo trae vacío o sin urgencia, "Sin urgencia".
-      const urgenciaRaw = extractTag(descBlock, "urgencia_actual");
-      let urgencia: Proyecto["urgencia"] = /<urgencia_actual[\s>/]/i.test(descBlock) ? "Sin urgencia" : "No informada";
-      const uLower = urgenciaRaw.toLowerCase();
-      if (uLower.includes("inmediata")) urgencia = "Discusión Inmediata";
-      else if (uLower.includes("suma")) urgencia = "Suma";
-      else if (uLower.includes("simple")) urgencia = "Simple";
-
-      const etapa = extractTag(descBlock, "etapa") || "No informada";
-      const subetapa = extractTag(descBlock, "subetapa") || "";
-      const estado = extractTag(descBlock, "estado") || "No informado";
-      const linkMocion = urlOficialSenado(extractTagUrl(descBlock, "link_mensaje_mocion")) || `https://tramitacion.senado.cl/wspublico/tramitacion.php?boletin=${digits}`;
-
-      const autoresBlock = extractTag(xml, "autores");
-      const autoresList = extractAll(autoresBlock, "autor").map(a => extractTag(a, "PARLAMENTARIO")).filter(Boolean);
-      const autores = autoresList.join(", ");
-      const patrocinantes = autoresList.length;
-
-      // Materia según el sufijo del boletín: en Chile el número tras el guión identifica
-      // la comisión a la que se dio cuenta del proyecto al ingresar (convención oficial).
-      // Antes se adivinaba por palabras del título y por defecto quedaba "Constitución".
-      const sufijo = (boletin.split("-")[1] || "").padStart(2, "0");
-      const mapeoSufijo = MATERIA_COMISION_MAP[sufijo];
-      const materia = mapeoSufijo ? mapeoSufijo.materia : "Sin clasificar";
-
-      let comisionActual = mapeoSufijo ? mapeoSufijo.comision : "No informada";
-      let siguienteSesion: string | undefined = undefined;
-
-      if (subetapa) {
-        const limpia = limpiarNombreComision(subetapa);
-        if (limpia) comisionActual = limpia;
-      }
-
-      const tramitacionBlock = extractTag(xml, "tramitacion");
-      const timeline: ActivityItem[] = extractAll(tramitacionBlock, "tramite").map((t, idx) => {
-        const desc = extractTag(t, "DESCRIPCIONTRAMITE");
-        const dLower = desc.toLowerCase();
-        let tipo: "ingreso" | "sesion" | "indicaciones" | "informe" | "acuerdo" | "alerta" = "sesion";
-        if (dLower.includes("ingreso")) tipo = "ingreso";
-        else if (dLower.includes("indicacion")) tipo = "indicaciones";
-        else if (dLower.includes("informe")) tipo = "informe";
-        else if (dLower.includes("acuerdo")) tipo = "acuerdo";
-
-        return {
-          id: `t-${digits}-${idx}`,
-          fecha: extractTag(t, "FECHA"),
-          titulo: extractTag(t, "ETAPDESCRIPCION") || "Trámite Legislativo",
-          descripcion: desc,
-          tipo,
-          boletinId: formatBoletin(boletin)
-        };
-      });
-
-      const documentos: any[] = [];
-      if (linkMocion) {
-        documentos.push({
-          id: `doc-${digits}-mocion`,
-          titulo: "Texto Oficial Mensaje / Moción de Ingreso",
-          tipo: "Moción",
-          fecha: fechaIngreso,
-          url: linkMocion
-        });
-      }
-
-      // Nombres de tag reales del XML (verificados contra la respuesta real del
-      // servicio): <LINK_INFORME>, <TRAMITE>, <FECHAINFORME> para informes;
-      // <LINK_OFICIO>, <TIPO>, <FECHA> para oficios. Los nombres usados antes
-      // (LINK, TIPODOC, FECHADEVOLUCION) no existen en la respuesta real, asi
-      // que "url" siempre quedaba vacio y estos documentos eran inutilizables.
-      const informesBlock = extractTag(xml, "informes");
-      if (informesBlock) {
-        extractAll(informesBlock, "informe").forEach((inf, idx) => {
-          const link = urlOficialSenado(extractTagUrl(inf, "LINK_INFORME"));
-          const tramite = extractTag(inf, "TRAMITE") || "Informe";
-          const etapa = extractTag(inf, "ETAPA") || "";
-          const fecha = parseFechaChilena(extractTag(inf, "FECHAINFORME") || "") || "";
-          documentos.push({
-            id: `doc-${digits}-inf-${idx}`,
-            titulo: `${tramite}${etapa ? ` (${etapa})` : ""}`,
-            tipo: "Informe",
-            fecha,
-            url: link
-          });
-        });
-      }
-
-      const oficiosBlock = extractTag(xml, "oficios");
-      if (oficiosBlock) {
-        const oficiosList = extractAll(oficiosBlock, "oficio");
-        oficiosList.forEach((of, idx) => {
-          const link = urlOficialSenado(extractTagUrl(of, "LINK_OFICIO"));
-          const tipoDoc = extractTag(of, "TIPO") || "Oficio";
-          const fecha = parseFechaChilena(extractTag(of, "FECHA") || "") || "";
-          const descripcion = extractTag(of, "DESCRIPCION");
-          documentos.push({
-            id: `doc-${digits}-of-${idx}`,
-            titulo: descripcion ? `${tipoDoc}: ${descripcion.slice(0, 80)}` : `${tipoDoc} de Trámite`,
-            tipo: "Oficio",
-            fecha,
-            url: link
-          });
-        });
-      }
-
-      const diasTramitacion = computeDiasTramitacion(fechaIngreso);
-      const diasTxt = diasTramitacion !== undefined ? ` Lleva ${diasTramitacion} día${diasTramitacion === 1 ? "" : "s"} en tramitación.` : "";
-      const MESES_ES = ["enero","febrero","marzo","abril","mayo","junio","julio","agosto","septiembre","octubre","noviembre","diciembre"];
-      const fIso = /^(\d{4})-(\d{2})-(\d{2})/.exec(fechaIngreso);
-      const fechaTxt = fIso ? `${parseInt(fIso[3], 10)} de ${MESES_ES[parseInt(fIso[2], 10) - 1]} de ${fIso[1]}` : fechaIngreso;
-      const camaraTxt = camaraOrigen === "Diputados" ? "la Cámara de Diputadas y Diputados" : camaraOrigen === "Senado" ? "el Senado" : "una cámara no informada en la ficha";
-      // "Apellido Apellido, Nombre" → "Nombre Apellido Apellido"
-      const autoresTxt = autoresList.map(a => { const m = a.match(/^([^,]+),\s*(.+)$/); return m ? `${m[2]} ${m[1]}` : a; }).join(", ");
-      const resumen = [
-        `${iniciativa === "Mensaje" ? "Mensaje presidencial" : "Moción parlamentaria"} ingresada el ${fechaTxt} en ${camaraTxt}.`,
-        materia !== "Sin clasificar" ? `Materia: ${materia}.` : "",
-        `Etapa actual: ${etapa}${subetapa ? ` (${subetapa.trim()})` : ""}; estado: ${estado.trim()}.`,
-        iniciativa === "Mensaje" ? "Autor: Presidente de la República." : (autoresTxt ? `Autores: ${autoresTxt}.` : ""),
-        diasTxt.trim()
-      ].filter(Boolean).join(" ");
-
-      const votaciones: VotacionItem[] = [];
-      const votacionesBlock = extractTag(xml, "votaciones");
-      if (votacionesBlock) {
-        const vots = extractAll(votacionesBlock, "votacion");
-        vots.forEach((v, idx) => {
-          const fecha = extractTag(v, "FECHA"); // sin fecha en la ficha: no se reemplaza por la de ingreso
-          const materiaVot = extractTag(v, "MATERIA") || "Materia no informada";
-          const si = parseInt(extractTag(v, "SI")) || 0;
-          const no = parseInt(extractTag(v, "NO")) || 0;
-          const abst = parseInt(extractTag(v, "ABSTENCION")) || 0;
-          const conteoInformado = ["SI", "NO", "ABSTENCION"].some(t => extractTag(v, t).trim() !== "");
-          const resultado = extractTag(v, "ETAPADESCRIPCION") || "Resultado no informado";
-          votaciones.push({
-            id: `v-${digits}-${idx}`,
-            fecha,
-            materia: materiaVot,
-            si,
-            no,
-            abstencios: abst,
-            conteoInformado,
-            resultado
-          });
-        });
-      }
-
-      const p: Proyecto = {
-        id: formatBoletin(boletin),
-        titulo,
-        resumen,
-        fechaIngreso,
-        iniciativa,
-        estado: estado.trim(),
-        urgencia,
-        camaraOrigen,
-        etapa,
-        subetapa: subetapa.trim(),
-        materia,
-        autores,
-        linkCongreso: linkMocion,
-        diasTramitacion,
-        timeline,
-        documentos,
-        votaciones,
-        patrocinantes,
-        comisionActual,
-        comisionesHistoricas: [comisionActual],
-        pasosComision: computePasosComision(timeline),
-        siguienteSesion,
-        // Quórum: la ficha no lo informa. Solo se indica cuando el título lo hace
-        // inequívoco (reforma constitucional); en otro caso queda sin informar.
-        quorum: /reforma constitucional|modifica la constituci[oó]n|carta fundamental/i.test(titulo)
-          ? estimarQuorum(titulo, materia)
-          : undefined,
-        // Ficha técnica: solo la generada por IA (más abajo); sin texto genérico de relleno.
-        fichaTecnica: undefined,
-        // Origen: solo lo que dice la ficha (mensaje = Presidente de la República;
-        // moción = sus autores). Sin ministerios supuestos.
-        origenDetalle: {
-          tipo: iniciativa === "Mensaje" ? "Mensaje Presidencial" : "Moción Parlamentaria",
-          patrocinadorPrincipal: iniciativa === "Mensaje"
-            ? "Presidente de la República"
-            : (autoresList[0] || "No informado en la ficha oficial")
-        }
-      };
-
-      return p;
+      return proyectoDesdeXmlSenado(xml, digits);
     } catch (error) {
       console.error(`Error fetching/parsing project from Senate XML API:`, error);
       return null;

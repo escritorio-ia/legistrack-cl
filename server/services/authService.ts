@@ -70,6 +70,7 @@ export function rutaPublica(metodo: string, ruta: string): boolean {
   if (ruta === "/registro-sesiones/sincronizar") return true;
   if (ruta === "/senado/comisiones-ids") return true;
   if (ruta === "/camara/comisiones-prm") return true; // lista pública de comisiones (sin datos sensibles)
+  if (ruta === "/proyectos/fichas/pendientes") return true; // solo números de boletín (lista para la extensión)
   if (ruta === "/comisiones/tramitacion-ids") return true; // lista pública de comisiones e identificadores (sin datos sensibles)
   if (ruta === "/transcripcion/automatica/paso") return true; // exige CRON_SECRET
   if (metodo === "POST" && /\/importar$/.test(ruta)) return true;
