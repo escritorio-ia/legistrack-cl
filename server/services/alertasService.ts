@@ -71,8 +71,18 @@ export async function alertasReales(boletinesEntrada: string[]): Promise<AlertaR
     }
   }
 
+  // Una sola alerta por boletín, comisión, día y tipo (una comisión puede tener varias sesiones o bloques el mismo día).
+  const unicas = new Map<string, AlertaReal & { veces?: number }>();
+  for (const a of out) {
+    const k = `${a.boletinId}|${a.titulo}|${a.fecha}`;
+    const previa = unicas.get(k);
+    if (!previa) { unicas.set(k, { ...a, veces: 1 }); continue; }
+    previa.veces = (previa.veces || 1) + 1;
+  }
+  const agrupadas = Array.from(unicas.values()).map(({ veces, ...a }) => (veces && veces > 1 && a.tipo === "citacion" ? { ...a, subtitulo: `${veces} sesiones ese día. ${a.subtitulo}` } : a));
+
   // Próximas primero (las más cercanas), luego las pasadas (las más recientes).
-  return out.sort((a, b) => {
+  return agrupadas.sort((a, b) => {
     const fa = a.fecha >= hoy, fb = b.fecha >= hoy;
     if (fa !== fb) return fa ? -1 : 1;
     return fa ? a.fecha.localeCompare(b.fecha) : b.fecha.localeCompare(a.fecha);

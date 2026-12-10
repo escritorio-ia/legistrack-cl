@@ -13376,7 +13376,18 @@ async function alertasReales(boletinesEntrada) {
       });
     }
   }
-  return out.sort((a, b) => {
+  const unicas = /* @__PURE__ */ new Map();
+  for (const a of out) {
+    const k = `${a.boletinId}|${a.titulo}|${a.fecha}`;
+    const previa = unicas.get(k);
+    if (!previa) {
+      unicas.set(k, { ...a, veces: 1 });
+      continue;
+    }
+    previa.veces = (previa.veces || 1) + 1;
+  }
+  const agrupadas = Array.from(unicas.values()).map(({ veces, ...a }) => veces && veces > 1 && a.tipo === "citacion" ? { ...a, subtitulo: `${veces} sesiones ese d\xEDa. ${a.subtitulo}` } : a);
+  return agrupadas.sort((a, b) => {
     const fa = a.fecha >= hoy2, fb = b.fecha >= hoy2;
     if (fa !== fb) return fa ? -1 : 1;
     return fa ? a.fecha.localeCompare(b.fecha) : b.fecha.localeCompare(a.fecha);
