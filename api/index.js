@@ -20795,7 +20795,7 @@ apiRouter.get("/proyectos", async (req, res) => {
   if (query) {
     const q = String(query).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
     const digits = String(query).replace(/[^0-9]/g, "");
-    if (digits.length >= 3) {
+    if (/^[\d.\-\s]+$/.test(String(query).trim()) && digits.length >= 3) {
       try {
         const liveP = await fetchProyectoFromSenado(digits);
         if (liveP && !filtered.some((p) => cleanBulletinNumber(p.id) === cleanBulletinNumber(liveP.id))) {
@@ -20804,16 +20804,50 @@ apiRouter.get("/proyectos", async (req, res) => {
       } catch (e) {
       }
     }
+    const esBoletin = /^[\d.\-\s]+$/.test(String(query).trim()) && digits.length >= 3;
+    const { terminos: terminos3, normasEnTitulo: normasEnTitulo2 } = await Promise.resolve().then(() => (init_relacionadosService(), relacionadosService_exports));
+    const normasQ = esBoletin ? [] : normasEnTitulo2(String(query));
+    const palabrasQ = esBoletin ? [] : terminos3(String(query).replace(/\bley\s*(n[°º.]?\s*)?\d{1,2}\.?\d{3}\b/gi, " "));
+    const sinAcento = (t) => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const df = /* @__PURE__ */ new Map();
+    const terminosDe = /* @__PURE__ */ new Map();
+    if (palabrasQ.length) {
+      for (const p of filtered) {
+        const t = terminos3(`${p.titulo || ""} ${p.materia || ""}`);
+        terminosDe.set(p, t);
+        for (const w of t) df.set(w, (df.get(w) || 0) + 1);
+      }
+    }
+    const N = filtered.length || 1;
+    const idf = (w) => Math.log((N + 1) / ((df.get(w) || 0) + 1)) + 1;
+    const puntaje = /* @__PURE__ */ new Map();
     filtered = filtered.filter((p) => {
-      const normId = (p.id || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      const normTit = (p.titulo || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      const normRes = (p.resumen || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      const normAut = (p.autores || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      const normMat = (p.materia || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
       const idDigitos = (p.id || "").replace(/[^0-9]/g, "");
-      const porBoletin = /^[\d.\-\s]+$/.test(String(query).trim()) && digits.length >= 3 && idDigitos.startsWith(digits.slice(0, Math.max(3, Math.min(digits.length, idDigitos.length))));
-      return porBoletin || normId.includes(q) || normTit.includes(q) || normRes.includes(q) || normAut.includes(q) || normMat.includes(q);
+      if (esBoletin) return idDigitos.startsWith(digits.slice(0, Math.max(3, Math.min(digits.length, idDigitos.length))));
+      let pts = 0;
+      if (normasQ.length) {
+        const normasP = normasEnTitulo2(p.titulo || "");
+        if (!normasQ.every((n) => normasP.includes(n))) return false;
+        pts += 50;
+      }
+      if (palabrasQ.length) {
+        const t = terminosDe.get(p) || [];
+        const hallada = (w) => t.find((x) => x === w || w.length >= 4 && (x.startsWith(w) || w.startsWith(x) && x.length >= 4));
+        const encontradas = palabrasQ.map(hallada);
+        if (encontradas.some((x) => !x)) {
+          if (sinAcento(`${p.autores || ""} ${p.resumen || ""} ${p.id || ""}`).includes(q)) {
+            pts += 1;
+          } else return false;
+        } else pts += encontradas.reduce((sum, x) => sum + idf(x), 0);
+        if (sinAcento(p.titulo || "").includes(q)) pts += 10;
+      } else if (!normasQ.length) {
+        if (!sinAcento(`${p.id} ${p.titulo} ${p.resumen} ${p.autores} ${p.materia}`).includes(q)) return false;
+        pts += 1;
+      }
+      puntaje.set(p, pts);
+      return true;
     });
+    if (!esBoletin) filtered.sort((x, y) => (puntaje.get(y) || 0) - (puntaje.get(x) || 0) || String(y.fechaIngreso || "").localeCompare(String(x.fechaIngreso || "")));
   }
   if (estado && estado !== "Todos") {
     filtered = filtered.filter((p) => p.estado.toLowerCase() === String(estado).toLowerCase());

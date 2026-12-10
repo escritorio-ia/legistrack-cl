@@ -299,7 +299,7 @@ apiRouter.get("/proyectos", async (req: Request, res: Response) => {
     const q = String(query).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
     const digits = String(query).replace(/[^0-9]/g, "");
     
-    if (digits.length >= 3) {
+    if (/^[\d.\-\s]+$/.test(String(query).trim()) && digits.length >= 3) {
       try {
         const liveP = await fetchProyectoFromSenado(digits);
         if (liveP && !filtered.some(p => cleanBulletinNumber(p.id) === cleanBulletinNumber(liveP.id))) {
@@ -308,17 +308,47 @@ apiRouter.get("/proyectos", async (req: Request, res: Response) => {
       } catch (e) {}
     }
 
+    // Búsqueda por tema: palabras del título sin importar orden, acentos ni plurales ("perros asilvestrados"),
+    // y leyes o códigos que el título dice modificar ("Ley 18.455", "Código del Trabajo"). Ordena por relevancia.
+    const esBoletin = /^[\d.\-\s]+$/.test(String(query).trim()) && digits.length >= 3;
+    const { terminos, normasEnTitulo } = await import("../services/relacionadosService");
+    const normasQ = esBoletin ? [] : normasEnTitulo(String(query));
+    const palabrasQ = esBoletin ? [] : terminos(String(query).replace(/\bley\s*(n[°º.]?\s*)?\d{1,2}\.?\d{3}\b/gi, " "));
+    const sinAcento = (t: string) => (t || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const df = new Map<string, number>();
+    const terminosDe = new Map<Proyecto, string[]>();
+    if (palabrasQ.length) {
+      for (const p of filtered) { const t = terminos(`${p.titulo || ""} ${p.materia || ""}`); terminosDe.set(p, t); for (const w of t) df.set(w, (df.get(w) || 0) + 1); }
+    }
+    const N = filtered.length || 1;
+    const idf = (w: string) => Math.log((N + 1) / ((df.get(w) || 0) + 1)) + 1;
+    const puntaje = new Map<Proyecto, number>();
     filtered = filtered.filter(p => {
-      const normId = (p.id || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      const normTit = (p.titulo || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      const normRes = (p.resumen || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      const normAut = (p.autores || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      const normMat = (p.materia || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      // Boletín: se comparan solo los números ("16700", "16.700", "16700-01" encuentran "16.700-01").
       const idDigitos = (p.id || "").replace(/[^0-9]/g, "");
-      const porBoletin = /^[\d.\-\s]+$/.test(String(query).trim()) && digits.length >= 3 && idDigitos.startsWith(digits.slice(0, Math.max(3, Math.min(digits.length, idDigitos.length))));
-      return porBoletin || normId.includes(q) || normTit.includes(q) || normRes.includes(q) || normAut.includes(q) || normMat.includes(q);
+      if (esBoletin) return idDigitos.startsWith(digits.slice(0, Math.max(3, Math.min(digits.length, idDigitos.length))));
+      let pts = 0;
+      if (normasQ.length) {
+        const normasP = normasEnTitulo(p.titulo || "");
+        if (!normasQ.every((n) => normasP.includes(n))) return false;
+        pts += 50;
+      }
+      if (palabrasQ.length) {
+        const t = terminosDe.get(p) || [];
+        const hallada = (w: string) => t.find((x) => x === w || (w.length >= 4 && (x.startsWith(w) || w.startsWith(x) && x.length >= 4)));
+        const encontradas = palabrasQ.map(hallada);
+        if (encontradas.some((x) => !x)) {
+          // Sin todas las palabras en el título: vale si el texto aparece tal cual en autores o resumen.
+          if (sinAcento(`${p.autores || ""} ${p.resumen || ""} ${p.id || ""}`).includes(q)) { pts += 1; } else return false;
+        } else pts += encontradas.reduce((sum, x) => sum + idf(x!), 0);
+        if (sinAcento(p.titulo || "").includes(q)) pts += 10;
+      } else if (!normasQ.length) {
+        if (!sinAcento(`${p.id} ${p.titulo} ${p.resumen} ${p.autores} ${p.materia}`).includes(q)) return false;
+        pts += 1;
+      }
+      puntaje.set(p, pts);
+      return true;
     });
+    if (!esBoletin) filtered.sort((x, y) => (puntaje.get(y) || 0) - (puntaje.get(x) || 0) || String(y.fechaIngreso || "").localeCompare(String(x.fechaIngreso || "")));
   }
 
   if (estado && estado !== "Todos") {
