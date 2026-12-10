@@ -8,6 +8,75 @@ var __export = (target, all) => {
     __defProp(target, name, { get: all[name], enumerable: true });
 };
 
+// server/services/usoFirestore.ts
+var usoFirestore_exports = {};
+__export(usoFirestore_exports, {
+  LIMITE_FONDO: () => LIMITE_FONDO,
+  contar: () => contar,
+  contextoRuta: () => contextoRuta,
+  devolverPendiente: () => devolverPendiente,
+  diaCuota: () => diaCuota,
+  fondoSinPresupuesto: () => fondoSinPresupuesto,
+  lecturasHoyEnMemoria: () => lecturasHoyEnMemoria,
+  lecturasPendientes: () => lecturasPendientes,
+  registrarLecturasHoy: () => registrarLecturasHoy,
+  tomarPendiente: () => tomarPendiente
+});
+import { AsyncLocalStorage } from "node:async_hooks";
+function contar(lecturas, escrituras, enviar) {
+  const dia = hoyChile();
+  if (pendiente.dia !== dia) pendiente = { dia, lecturas: 0, escrituras: 0, rutas: {} };
+  pendiente.lecturas += lecturas;
+  pendiente.escrituras += escrituras;
+  const r = slug(contextoRuta.getStore() || "fondo");
+  if (lecturas) pendiente.rutas[r] = (pendiente.rutas[r] || 0) + lecturas;
+  if (pendiente.lecturas + pendiente.escrituras >= 200 || Date.now() - ultimoEnvio > 6e4) {
+    ultimoEnvio = Date.now();
+    enviar().catch(() => void 0);
+  }
+}
+function tomarPendiente() {
+  const p = pendiente;
+  pendiente = { dia: p.dia, lecturas: 0, escrituras: 0, rutas: {} };
+  return p;
+}
+function devolverPendiente(p) {
+  if (p.dia !== pendiente.dia) return;
+  pendiente.lecturas += p.lecturas;
+  pendiente.escrituras += p.escrituras;
+  for (const [k, v] of Object.entries(p.rutas)) pendiente.rutas[k] = (pendiente.rutas[k] || 0) + v;
+}
+function registrarLecturasHoy(dia, n) {
+  acumuladoHoy = { dia, lecturas: n, leidoEn: Date.now() };
+}
+function lecturasHoyEnMemoria() {
+  return acumuladoHoy.dia === hoyChile() ? acumuladoHoy : null;
+}
+async function fondoSinPresupuesto(leer) {
+  const dia = hoyChile();
+  let m = lecturasHoyEnMemoria();
+  if (!m || Date.now() - m.leidoEn > 5 * 60 * 1e3) {
+    const d = await leer(`uso_firestore/${dia}`).catch(() => null);
+    registrarLecturasHoy(dia, Number(d?.lecturas || 0));
+    m = lecturasHoyEnMemoria();
+  }
+  return (m?.lecturas || 0) + lecturasPendientes() > LIMITE_FONDO;
+}
+var contextoRuta, LIMITE_FONDO, hoyChile, slug, pendiente, ultimoEnvio, acumuladoHoy, diaCuota, lecturasPendientes;
+var init_usoFirestore = __esm({
+  "server/services/usoFirestore.ts"() {
+    contextoRuta = new AsyncLocalStorage();
+    LIMITE_FONDO = 3e4;
+    hoyChile = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit" }).format(/* @__PURE__ */ new Date());
+    slug = (r) => (r || "otro").replace(/^\/api\//, "").replace(/\/[0-9][^/]*/g, "/x").replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "").slice(0, 60).toLowerCase() || "otro";
+    pendiente = { dia: hoyChile(), lecturas: 0, escrituras: 0, rutas: {} };
+    ultimoEnvio = Date.now();
+    acumuladoHoy = { dia: "", lecturas: 0, leidoEn: 0 };
+    diaCuota = hoyChile;
+    lecturasPendientes = () => pendiente.lecturas;
+  }
+});
+
 // src/data/comisionesData.ts
 var comisionesData_exports = {};
 __export(comisionesData_exports, {
@@ -8495,11 +8564,11 @@ async function modelo() {
   return m;
 }
 async function cupo() {
-  const ruta = `registro_indice/openai_${hoyChile()}`;
+  const ruta = `registro_indice/openai_${hoyChile2()}`;
   const d = await leerDoc(ruta).catch(() => null);
   const n = Number(d?.consultas || 0);
   if (n >= topeDia()) return false;
-  await escribirDoc(ruta, { consultas: n + 1, fecha: hoyChile() }).catch(() => void 0);
+  await escribirDoc(ruta, { consultas: n + 1, fecha: hoyChile2() }).catch(() => void 0);
   return true;
 }
 function aJsonSchema(e) {
@@ -8556,7 +8625,7 @@ async function openaiTexto(prompt3, maxTokens = 2e3) {
 }
 async function estadoOpenAI() {
   if (!openaiConfigurado()) return { configurado: false, mensaje: "No hay OPENAI_API_KEY en este despliegue." };
-  const d = await leerDoc(`registro_indice/openai_${hoyChile()}`).catch(() => null);
+  const d = await leerDoc(`registro_indice/openai_${hoyChile2()}`).catch(() => null);
   try {
     const r = await fetch("https://api.openai.com/v1/models", { headers: { Authorization: `Bearer ${clave()}` }, signal: AbortSignal.timeout(15e3) });
     if (!r.ok) return { configurado: true, ok: false, mensaje: `OpenAI respondi\xF3 HTTP ${r.status}: ${(await r.text().catch(() => "")).replace(/\s+/g, " ").slice(0, 200)}`, consultasHoy: Number(d?.consultas || 0), tope: topeDia() };
@@ -8565,14 +8634,14 @@ async function estadoOpenAI() {
     return { configurado: true, ok: false, mensaje: `Sin respuesta de OpenAI (${e?.message || e}).` };
   }
 }
-var clave, openaiConfigurado, topeDia, hoyChile, modeloElegido;
+var clave, openaiConfigurado, topeDia, hoyChile2, modeloElegido;
 var init_openaiService = __esm({
   "server/services/openaiService.ts"() {
     init_firestoreRest();
     clave = () => String(process.env.OPENAI_API_KEY || "").trim();
     openaiConfigurado = () => !!clave();
     topeDia = () => Math.max(1, Number(process.env.OPENAI_MAX_CONSULTAS_DIA) || 150);
-    hoyChile = () => new Date(Date.now() - 3 * 3600 * 1e3).toISOString().slice(0, 10);
+    hoyChile2 = () => new Date(Date.now() - 3 * 3600 * 1e3).toISOString().slice(0, 10);
     modeloElegido = null;
   }
 });
@@ -9606,7 +9675,7 @@ function mismaComision(nombreVideo, nombreComision) {
   if (v.length === 0) return false;
   return v.slice(0, 2).every((w) => c.includes(w));
 }
-async function sesionesCamaraDeComision(slug3, nombre) {
+async function sesionesCamaraDeComision(slug4, nombre) {
   const [videos, citas, resultados] = await Promise.all([
     videosSesionesCamara().catch(() => []),
     citacionesCamaraHistoricas().catch(() => []),
@@ -9615,7 +9684,7 @@ async function sesionesCamaraDeComision(slug3, nombre) {
   const porFecha = /* @__PURE__ */ new Map();
   const hoy2 = fechaISO(/* @__PURE__ */ new Date());
   for (const c of citas) {
-    if (c.comisionSlug !== slug3) continue;
+    if (c.comisionSlug !== slug4) continue;
     const f = fechaCitacion(c.fecha);
     if (!f) continue;
     porFecha.set(f, {
@@ -9633,7 +9702,7 @@ async function sesionesCamaraDeComision(slug3, nombre) {
     });
   }
   for (const r of resultados) {
-    if (r.comisionSlug !== slug3) continue;
+    if (r.comisionSlug !== slug4) continue;
     const f = fechaCitacion(r.fecha);
     if (!f || !r.resultado) continue;
     const previa = porFecha.get(f);
@@ -11233,7 +11302,7 @@ function horaInicio(texto) {
   return m ? `${m[1].padStart(2, "0")}${m[2]}` : "";
 }
 function idSesion(camara, comision, fecha, hora) {
-  return `${camara === "Senado" ? "sr" : "cd"}-${slug(comision) || "sin-comision"}-${fecha || "sin-fecha"}-${horaInicio(hora) || "0000"}`;
+  return `${camara === "Senado" ? "sr" : "cd"}-${slug2(comision) || "sin-comision"}-${fecha || "sin-fecha"}-${horaInicio(hora) || "0000"}`;
 }
 function huella(o) {
   const s = JSON.stringify(o);
@@ -11693,7 +11762,7 @@ async function sesionRegistradaPorFecha(comision, fechaTexto, hora) {
   }
   return candidatas.sort((a, b) => b.fuentes.length - a.fuentes.length)[0];
 }
-var COLECCION, FUENTES, slug, nombreCamara, nombreSenado, idSenadoApp, idDoc, sv, INDICE, enCurso, ultima, INTERVALO_MIN_MS, nombreComisionNorm;
+var COLECCION, FUENTES, slug2, nombreCamara, nombreSenado, idSenadoApp, idDoc, sv, INDICE, enCurso, ultima, INTERVALO_MIN_MS, nombreComisionNorm;
 var init_registroSesionesService = __esm({
   "server/services/registroSesionesService.ts"() {
     init_comisionesData();
@@ -11703,7 +11772,7 @@ var init_registroSesionesService = __esm({
     init_senadoService();
     COLECCION = "registro_sesiones";
     FUENTES = ["citacion", "historia", "detalle", "resultado"];
-    slug = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/^comision\s+(de\s+|del\s+)?/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
+    slug2 = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/^comision\s+(de\s+|del\s+)?/, "").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 60);
     nombreCamara = (slugCamara, nombre) => DIPUTADOS_COMISIONES_DETALLE.find((c) => c.id === slugCamara)?.nombre || (/^comisi[oó]n/i.test(nombre) ? nombre : `Comisi\xF3n de ${nombre}`);
     nombreSenado = (idComision, nombre) => SENADO_COMISIONES_DETALLE.find((c) => c.senadoId === String(idComision))?.nombre || nombre || "Comisi\xF3n del Senado";
     idSenadoApp = (idComision) => {
@@ -11986,12 +12055,12 @@ function parsearCitacionesCamaraHtml(html) {
         materia = rawContent.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
       }
       const boletines = materia.match(/\b\d{4,5}-\d{2}\b|\b\d{1,2}\.\d{3}-\d{2}\b/g) || [];
-      const slug3 = getCommissionSlugFromName(rawComision);
+      const slug4 = getCommissionSlugFromName(rawComision);
       const citObj = {
         id: `cit-live-${totalCount}`,
         fecha: fechaStr,
         comisionNombre: rawComision,
-        comisionSlug: slug3 || void 0,
+        comisionSlug: slug4 || void 0,
         citacionNumero: `Citaci\xF3n Oficial N\xB0 ${totalCount}`,
         hora: rawHora,
         lugar: rawLugar,
@@ -12005,9 +12074,9 @@ function parsearCitacionesCamaraHtml(html) {
       };
       dayCitaciones.push(citObj);
       todas.push(citObj);
-      if (slug3) {
-        if (!porComision[slug3]) porComision[slug3] = [];
-        porComision[slug3].push(citObj);
+      if (slug4) {
+        if (!porComision[slug4]) porComision[slug4] = [];
+        porComision[slug4].push(citObj);
       }
     }
     daysList.push({
@@ -13197,10 +13266,10 @@ async function leerIndice() {
       return def;
     }
   };
-  return { mapa: json(d?.mapa, {}), solicitudes: json(d?.solicitudes, []), fallidos: json(d?.fallidos, {}) };
+  return { mapa: json(d?.mapa, {}), solicitudes: json(d?.solicitudes, []), fallidos: json(d?.fallidos, {}), resumen: json(d?.resumen, {}) };
 }
 async function guardarIndice(i) {
-  await escribirDoc(INDICE2, { mapa: JSON.stringify(i.mapa), solicitudes: JSON.stringify(i.solicitudes.slice(0, 300)), fallidos: JSON.stringify(i.fallidos), actualizado: (/* @__PURE__ */ new Date()).toISOString() });
+  await escribirDoc(INDICE2, { mapa: JSON.stringify(i.mapa), solicitudes: JSON.stringify(i.solicitudes.slice(0, 300)), fallidos: JSON.stringify(i.fallidos), resumen: JSON.stringify(i.resumen), actualizado: (/* @__PURE__ */ new Date()).toISOString() });
 }
 async function fichaGuardada(boletin) {
   const b = boletinNormal(boletin);
@@ -13244,11 +13313,15 @@ async function boletinesPendientes(n = 60) {
   return { boletines: lista3.slice(0, Math.max(1, Math.min(n, 150))), conFicha: Object.keys(i.mapa).length, candidatos: (/* @__PURE__ */ new Set([...i.solicitudes, ...delRegistro])).size };
 }
 async function resumenesFichas() {
-  if (cacheResumen && Date.now() - cacheResumen.en < 30 * 60 * 1e3) return cacheResumen.mapa;
-  const filas = await consultar({ from: [{ collectionId: "fichas_proyecto" }], select: { fields: [...CAMPOS, "actualizado"].map((f) => ({ fieldPath: f })) }, limit: 2e4 }).catch(() => null);
-  if (!filas) return cacheResumen?.mapa || /* @__PURE__ */ new Map();
-  const mapa = /* @__PURE__ */ new Map();
-  for (const f of filas) mapa.set(f.id, camposAObjeto(f.datos));
+  if (cacheResumen && Date.now() - cacheResumen.en < 15 * 60 * 1e3) return cacheResumen.mapa;
+  const i = await leerIndice().catch(() => null);
+  if (!i) return cacheResumen?.mapa || /* @__PURE__ */ new Map();
+  if (!Object.keys(i.resumen).length && Object.keys(i.mapa).length) {
+    const filas = await consultar({ from: [{ collectionId: "fichas_proyecto" }], select: { fields: [...CAMPOS].map((f) => ({ fieldPath: f })) }, limit: 2e4 }).catch(() => []);
+    for (const f of filas) i.resumen[f.id] = Object.fromEntries(Object.entries(camposAObjeto(f.datos)).map(([k, v]) => [k, String(v || "").slice(0, 160)]));
+    if (filas.length) await guardarIndice(i).catch(() => void 0);
+  }
+  const mapa = new Map(Object.entries(i.resumen));
   cacheResumen = { en: Date.now(), mapa };
   return mapa;
 }
@@ -13282,6 +13355,7 @@ async function importarFicha(boletin, xml) {
   cacheResumen = null;
   const i = await leerIndice();
   i.mapa[b] = ahora;
+  i.resumen[b] = camposResumen(p);
   i.solicitudes = i.solicitudes.filter((x) => x !== b);
   delete i.fallidos[b];
   await guardarIndice(i);
@@ -13289,6 +13363,16 @@ async function importarFicha(boletin, xml) {
 }
 async function actividadReciente(conFuturas = false) {
   if (cacheActividad && Date.now() - cacheActividad.en < 30 * 60 * 1e3) return conFuturas ? cacheActividad.conFuturas : cacheActividad.mapa;
+  const guardado = await leerDoc("registro_indice/actividad_boletines").catch(() => null);
+  if (guardado?.generado && Date.now() - Date.parse(guardado.generado) < 6 * 3600 * 1e3) {
+    try {
+      const mapaG = new Map(Object.entries(JSON.parse(guardado.mapa || "{}")));
+      const todasG = new Map(Object.entries(JSON.parse(guardado.todas || "{}")));
+      cacheActividad = { en: Date.now(), mapa: mapaG, conFuturas: todasG };
+      return conFuturas ? todasG : mapaG;
+    } catch {
+    }
+  }
   const d = /* @__PURE__ */ new Date();
   const hoy2 = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const filas = await consultar({
@@ -13314,6 +13398,7 @@ async function actividadReciente(conFuturas = false) {
     }
   }
   cacheActividad = { en: Date.now(), mapa, conFuturas: todas };
+  await escribirDoc("registro_indice/actividad_boletines", { generado: (/* @__PURE__ */ new Date()).toISOString(), mapa: JSON.stringify(Object.fromEntries(mapa)), todas: JSON.stringify(Object.fromEntries(todas)) }).catch(() => void 0);
   return conFuturas ? todas : mapa;
 }
 function faseOficial(etapa, subetapa) {
@@ -13336,7 +13421,7 @@ var init_fichasProyectoService = __esm({
     INICIO_PERIODO2 = "2026-03-11";
     DIAS_VIGENCIA = 7;
     CAMPOS = ["titulo", "estado", "etapa", "subetapa", "urgencia", "autores", "comisionActual"];
-    camposResumen = (p) => Object.fromEntries(CAMPOS.map((k) => [k, String(p[k] || "")]));
+    camposResumen = (p) => Object.fromEntries(CAMPOS.map((k) => [k, String(p[k] || "").slice(0, 160)]));
     cacheResumen = null;
     cacheActividad = null;
     FASES_OFICIALES = ["Primer informe de comisi\xF3n", "Segundo informe de comisi\xF3n", "Discusi\xF3n en Sala", "Comisi\xF3n Mixta", "Tr\xE1mite final (veto, TC, promulgaci\xF3n)", "Terminado"];
@@ -13348,7 +13433,7 @@ var inventarioService_exports = {};
 __export(inventarioService_exports, {
   inventarioDatos: () => inventarioDatos
 });
-async function contar(coleccion, filtro) {
+async function contar2(coleccion, filtro) {
   const { base, key } = conexionFirestore();
   const sq = { from: [{ collectionId: coleccion }] };
   if (filtro) sq.where = { fieldFilter: { field: { fieldPath: filtro.campo }, op: "EQUAL", value: typeof filtro.valor === "boolean" ? { booleanValue: filtro.valor } : { stringValue: filtro.valor } } };
@@ -13384,16 +13469,16 @@ async function campos(coleccion, lista3, max2 = 3e3) {
 async function inventarioDatos(forzar = false) {
   if (!forzar && memoria3 && memoria3.hasta > Date.now()) return memoria3.datos;
   const [registro, registroCamara, registroSenado, senadoDetalle, presentaciones, presPendientes, presConTexto, sala, historiales, videos] = await Promise.all([
-    contar("registro_sesiones"),
-    contar("registro_sesiones", { campo: "camara", valor: "C\xE1mara" }),
-    contar("registro_sesiones", { campo: "camara", valor: "Senado" }),
-    contar("sesiones_senado_detalle"),
-    contar("presentaciones_senado"),
-    contar("presentaciones_senado", { campo: "pendiente", valor: true }),
-    contar("presentaciones_senado", { campo: "error", valor: "" }),
-    contar("sesiones_sala"),
-    contar("historial_proyectos"),
-    contar("analisis_videos_sesion")
+    contar2("registro_sesiones"),
+    contar2("registro_sesiones", { campo: "camara", valor: "C\xE1mara" }),
+    contar2("registro_sesiones", { campo: "camara", valor: "Senado" }),
+    contar2("sesiones_senado_detalle"),
+    contar2("presentaciones_senado"),
+    contar2("presentaciones_senado", { campo: "pendiente", valor: true }),
+    contar2("presentaciones_senado", { campo: "error", valor: "" }),
+    contar2("sesiones_sala"),
+    contar2("historial_proyectos"),
+    contar2("analisis_videos_sesion")
   ]);
   const [actas, docs, cola] = await Promise.all([
     campos("actas_camara", ["comision", "fecha", "texto", "cuenta", "asistenciaOficial", "importadoEn", "opendataActualizado"]),
@@ -13508,7 +13593,7 @@ async function calcular() {
   const reloj = "Revise que el navegador con la extensi\xF3n est\xE9 abierto y la extensi\xF3n activa (chrome://extensions).";
   const [indice, listas, inv] = await Promise.all([
     leerDoc("fichas_proyecto_indice/estado").catch(() => null),
-    consultar({ from: [{ collectionId: "proyectos_comision" }], select: { fields: [{ fieldPath: "actualizado" }] }, limit: 200 }).catch(() => []),
+    leerDoc("registro_indice/proyectos_comision").catch(() => null),
     Promise.resolve().then(() => (init_inventarioService(), inventarioService_exports)).then((m) => m.inventarioDatos()).catch(() => null)
   ]);
   let fichas = 0;
@@ -13517,8 +13602,20 @@ async function calcular() {
   } catch {
   }
   out.push(porTiempo("Fichas de proyectos (extensi\xF3n)", indice?.actualizado || null, 6, `${fichas} fichas oficiales guardadas`, `La extensi\xF3n env\xEDa 60 fichas cada 2 horas. ${reloj}`));
-  const ultLista = listas.map((f) => String(camposAObjeto(f.datos).actualizado || "")).filter(Boolean).sort().pop() || null;
-  out.push(porTiempo("Proyectos por comisi\xF3n (extensi\xF3n)", ultLista, 36, `${listas.length} comisiones con lista oficial`, `Se actualizan una vez al d\xEDa. ${reloj}`));
+  out.push(porTiempo("Proyectos por comisi\xF3n (extensi\xF3n)", listas?.actualizado || null, 36, "listas oficiales de tramitaci\xF3n por comisi\xF3n", `Se actualizan una vez al d\xEDa. ${reloj}`));
+  const { diaCuota: diaCuota2, LIMITE_FONDO: LIMITE_FONDO2 } = await Promise.resolve().then(() => (init_usoFirestore(), usoFirestore_exports));
+  const uso = await leerDoc(`uso_firestore/${diaCuota2()}`).catch(() => null);
+  if (uso) {
+    const l = Number(uso.lecturas || 0);
+    const top = Object.entries(uso.rutas || {}).sort((a, b) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k} ${Number(v).toLocaleString("es-CL")}`).join(", ");
+    out.push({
+      fuente: "Cuota de Firestore (hoy)",
+      ultima: null,
+      estado: l > 45e3 ? "falla" : l > LIMITE_FONDO2 ? "atrasada" : "ok",
+      detalle: `${l.toLocaleString("es-CL")} de 50.000 lecturas gratuitas${top ? ` \xB7 m\xE1s usadas: ${top}` : ""}`,
+      accion: l > LIMITE_FONDO2 ? "Los trabajos de fondo quedan en pausa hasta que se renueve la cuota (madrugada)." : void 0
+    });
+  }
   out.push(porTiempo("Actas de la C\xE1mara (extensi\xF3n)", inv?.ultimas?.actaCamara || null, 48, `${inv?.totales?.camaraActas ?? "\u2014"} actas`, `La revisi\xF3n diaria de la C\xE1mara las trae. ${reloj}`));
   const tr = inv?.transcripcion;
   if (tr) {
@@ -13563,7 +13660,7 @@ __export(alertasService_exports, {
 async function alertasReales(boletinesEntrada) {
   const boletines = Array.from(new Set(boletinesEntrada.map(normalizar).filter(Boolean))).slice(0, 60);
   if (!boletines.length) return [];
-  const hoy2 = hoyChile3(), desde = sumarDias3(hoy2, -30);
+  const hoy2 = hoyChile4(), desde = sumarDias3(hoy2, -30);
   const out = [];
   for (const grupo of trozos(boletines, 30)) {
     const filas = await consultar({ from: [{ collectionId: "registro_sesiones" }], where: { fieldFilter: { field: { fieldPath: "boletines" }, op: "ARRAY_CONTAINS_ANY", value: { arrayValue: { values: grupo.map((b) => ({ stringValue: b })) } } } }, limit: 400 }).catch(() => []);
@@ -13641,7 +13738,7 @@ async function alertasReales(boletinesEntrada) {
     return fa ? a.fecha.localeCompare(b.fecha) : b.fecha.localeCompare(a.fecha);
   }).slice(0, 200);
 }
-var normalizar, hoyChile3, sumarDias3, cuando, trozos;
+var normalizar, hoyChile4, sumarDias3, cuando, trozos;
 var init_alertasService = __esm({
   "server/services/alertasService.ts"() {
     init_firestoreRest();
@@ -13650,10 +13747,10 @@ var init_alertasService = __esm({
       const m = String(b || "").replace(/\./g, "").match(/(\d{3,6})-(\d{1,2})/);
       return m ? `${m[1]}-${m[2].padStart(2, "0")}` : "";
     };
-    hoyChile3 = () => new Date(Date.now() - 3 * 3600 * 1e3).toISOString().slice(0, 10);
+    hoyChile4 = () => new Date(Date.now() - 3 * 3600 * 1e3).toISOString().slice(0, 10);
     sumarDias3 = (iso3, n) => new Date(Date.parse(`${iso3}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
     cuando = (iso3) => {
-      const hoy2 = hoyChile3();
+      const hoy2 = hoyChile4();
       if (!iso3) return "Fecha no informada";
       const d = iso3.slice(0, 10);
       if (d === hoy2) return "Hoy";
@@ -13668,6 +13765,7 @@ var init_alertasService = __esm({
 import express from "express";
 
 // server/services/credencialGoogle.ts
+init_usoFirestore();
 import crypto from "crypto";
 var cuentaCache;
 var problemaCuenta = "";
@@ -13742,11 +13840,45 @@ function instalarCredencialFirestore() {
         u.searchParams.delete("key");
         const headers = new Headers(init?.headers || typeof entrada === "object" && entrada?.headers || void 0);
         headers.set("Authorization", `Bearer ${token}`);
-        return fetchOriginal(u.toString(), { ...init, headers });
+        const r = await fetchOriginal(u.toString(), { ...init, headers });
+        contarUso(u, String(init?.method || "GET").toUpperCase(), r);
+        return r;
       }
     }
     return fetchOriginal(entrada, init);
   });
+}
+function contarUso(u, metodo, r) {
+  if (!r.ok) return;
+  const ruta = u.pathname;
+  const enviar = enviarUso;
+  if (/:runQuery$|:batchGet$/.test(ruta)) {
+    r.clone().json().then((filas) => {
+      const n = Array.isArray(filas) ? filas.filter((x) => x.document || x.found).length : 0;
+      contar(Math.max(1, n), 0, enviar);
+    }).catch(() => void 0);
+  } else if (/:runAggregationQuery$/.test(ruta)) contar(1, 0, enviar);
+  else if (/:commit$/.test(ruta) || metodo === "PATCH" || metodo === "DELETE") contar(0, 1, enviar);
+  else if (metodo === "GET") contar(1, 0, enviar);
+}
+async function enviarUso() {
+  const p = tomarPendiente();
+  if (!p.lecturas && !p.escrituras) return;
+  const proy = process.env.VITE_FIREBASE_PROJECT_ID || "";
+  const token = await tokenAcceso().catch(() => null);
+  if (!proy || !token) {
+    devolverPendiente(p);
+    return;
+  }
+  const doc = `projects/${proy}/databases/(default)/documents/uso_firestore/${p.dia}`;
+  const inc = (fieldPath, n) => ({ fieldPath, increment: { integerValue: String(n) } });
+  const r = await fetchOriginal(`https://firestore.googleapis.com/v1/projects/${proy}/databases/(default)/documents:commit`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ writes: [{ transform: { document: doc, fieldTransforms: [inc("lecturas", p.lecturas), inc("escrituras", p.escrituras), ...Object.entries(p.rutas).map(([k, v]) => inc(`rutas.${k}`, v))] } }] }),
+    signal: AbortSignal.timeout(1e4)
+  }).catch(() => null);
+  if (!r?.ok) devolverPendiente(p);
 }
 
 // server/routes/apiRoutes.ts
@@ -13972,7 +14104,7 @@ function conexion2() {
   return { proy, key, base: `https://firestore.googleapis.com/v1/projects/${proy}/databases/(default)/documents` };
 }
 var sv2 = (v) => ({ stringValue: v });
-function hoyChile2(d = /* @__PURE__ */ new Date()) {
+function hoyChile3(d = /* @__PURE__ */ new Date()) {
   return new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(d);
 }
 var sumarDias = (iso3, n) => {
@@ -14070,7 +14202,7 @@ async function salaSenadoSemana() {
 }
 var ultimoGuardado = 0;
 async function salaSemana() {
-  const hoy2 = hoyChile2();
+  const hoy2 = hoyChile3();
   const [camara, senado] = await Promise.all([salaCamaraSemana(hoy2), salaSenadoSemana()]);
   if (Date.now() - ultimoGuardado > 30 * 60 * 1e3) {
     ultimoGuardado = Date.now();
@@ -14131,8 +14263,8 @@ async function guardarSesionesSala(sesiones) {
   return { escritas: writes.length };
 }
 async function sincronizarSala() {
-  const anio = Number(hoyChile2().slice(0, 4));
-  const camara = (await sesionesSalaCamara(anio).catch(() => [])).filter((s) => s.estado === "Celebrada" || s.fecha <= hoyChile2());
+  const anio = Number(hoyChile3().slice(0, 4));
+  const camara = (await sesionesSalaCamara(anio).catch(() => [])).filter((s) => s.estado === "Celebrada" || s.fecha <= hoyChile3());
   const senado = (await salaSenadoSemana()).sesiones;
   const { escritas } = await guardarSesionesSala([...camara, ...senado]);
   return { camara: camara.length, senado: senado.length, escritas };
@@ -14328,7 +14460,7 @@ function mismaPersona(a, b) {
   return true;
 }
 var claveCargo = (c, i) => `${quitarTildes(c).toLowerCase().trim()}|${quitarTildes(i).toLowerCase().trim()}`;
-var slug2 = (s) => quitarTildes(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+var slug3 = (s) => quitarTildes(s).toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 function unirPersonas(obs) {
   const personas = [];
   const conNombre = obs.filter((o) => o.nombre && !esSoloCargo(o.nombre) && !/no identificad/i.test(o.nombre));
@@ -14360,7 +14492,7 @@ function unirPersonas(obs) {
       continue;
     }
     if (candidatos.length > 1 && palabrasNombre(o.nombre).length === 1) {
-      const p2 = { id: `${slug2(o.nombre)}-${personas.length}`, nombre: o.nombre, variantes: [], categoria: o.categoria || "ND", cargos: [], intervenciones: [] };
+      const p2 = { id: `${slug3(o.nombre)}-${personas.length}`, nombre: o.nombre, variantes: [], categoria: o.categoria || "ND", cargos: [], intervenciones: [] };
       agregar(p2, o);
       personas.push(p2);
       continue;
@@ -14369,7 +14501,7 @@ function unirPersonas(obs) {
       agregar(candidatos[0], o);
       continue;
     }
-    const p = { id: slug2(o.nombre) || `p${personas.length}`, nombre: o.nombre, variantes: [], categoria: o.categoria || "ND", cargos: [], intervenciones: [] };
+    const p = { id: slug3(o.nombre) || `p${personas.length}`, nombre: o.nombre, variantes: [], categoria: o.categoria || "ND", cargos: [], intervenciones: [] };
     if (personas.some((x) => x.id === p.id)) p.id = `${p.id}-${personas.length}`;
     agregar(p, o);
     personas.push(p);
@@ -14385,7 +14517,7 @@ function unirPersonas(obs) {
       agregar(mismo[0], { ...o, nombre: mismo[0].nombre, cargo: o.cargo || o.nombre });
       continue;
     }
-    const id = `cargo-${slug2(o.nombre)}-${slug2(o.contexto || o.fecha || "")}`;
+    const id = `cargo-${slug3(o.nombre)}-${slug3(o.contexto || o.fecha || "")}`;
     let p = personas.find((x) => x.id === id);
     if (!p) {
       p = { id, nombre: o.nombre, variantes: [], categoria: o.categoria || "ND", sinNombre: true, cargos: [], intervenciones: [] };
@@ -14922,7 +15054,7 @@ async function buscarVideo(t) {
   return v.id;
 }
 var esSinCredito = (m) => /HTTP 402|prepayment credits are depleted/i.test(String(m || ""));
-var PAUSA_SIN_CREDITO_MS = 60 * 60 * 1e3;
+var PAUSA_SIN_CREDITO_MS = 6 * 60 * 60 * 1e3;
 async function pausarPorCredito(motivo) {
   await escribirDoc(`${COLA}/_control`, { sinCreditoHasta: new Date(Date.now() + PAUSA_SIN_CREDITO_MS).toISOString(), sinCreditoMotivo: motivo.slice(0, 300) }).catch(() => void 0);
 }
@@ -15067,7 +15199,7 @@ async function leerControl() {
 async function fijarControl(cambios) {
   await escribirDoc(`${COLA}/_control`, cambios);
 }
-var SIN_TRABAJO = /* @__PURE__ */ new Set(["nada", "tope", "inactiva", "sin_youtube", "ocupado", "sin_credito"]);
+var SIN_TRABAJO = /* @__PURE__ */ new Set(["nada", "tope", "inactiva", "sin_youtube", "ocupado", "sin_credito", "cuota"]);
 async function siguientePaso(base) {
   const secreto = String(process.env.CRON_SECRET || "").trim();
   if (!secreto || !base) return;
@@ -15093,6 +15225,8 @@ async function pasoTranscripcionAutomatica() {
   }
 }
 async function pasoConBloqueo() {
+  const { fondoSinPresupuesto: fondoSinPresupuesto2, LIMITE_FONDO: LIMITE_FONDO2 } = await Promise.resolve().then(() => (init_usoFirestore(), usoFirestore_exports));
+  if (await fondoSinPresupuesto2(leerDoc)) return { ok: true, accion: "cuota", detalle: `Pausa por cuota: hoy ya se usaron m\xE1s de ${LIMITE_FONDO2.toLocaleString("es-CL")} lecturas de Firestore. Se retoma solo cuando se renueve (madrugada).` };
   const fichas = await Promise.race([precargarFichas(1).catch(() => []), new Promise((r2) => setTimeout(() => r2([]), 6e4))]);
   const r = await pasoTranscripcion();
   let historial;
@@ -15110,7 +15244,8 @@ async function pasoConBloqueo() {
   if (!historial && LIBRES.includes(r.accion)) {
     const od = await leerDoc("registro_indice/opendata_camara").catch(() => null);
     const vieja = !od?.ultima || Date.now() - Date.parse(od.ultima) > 20 * 3600 * 1e3 || !(Number(od?.sesiones || 0) > 0);
-    const intentoReciente = od?.intentoEn && Date.now() - Date.parse(od.intentoEn) < 30 * 60 * 1e3;
+    const espera = Number(od?.sesiones || 0) > 0 ? 30 * 60 * 1e3 : 6 * 3600 * 1e3;
+    const intentoReciente = od?.intentoEn && Date.now() - Date.parse(od.intentoEn) < espera;
     if (vieja && !intentoReciente) {
       await escribirDoc("registro_indice/opendata_camara", { intentoEn: (/* @__PURE__ */ new Date()).toISOString() }).catch(() => void 0);
       const { sincronizarSesionesCamaraOpendata: sincronizarSesionesCamaraOpendata2 } = await Promise.resolve().then(() => (init_actasCamaraService(), actasCamaraService_exports));
@@ -15129,7 +15264,7 @@ async function pasoTranscripcion() {
   try {
     return await pasoTranscripcionConCredito(ctrl);
   } catch (e) {
-    if (e instanceof SinCredito) return { ok: true, accion: "sin_credito", detalle: "Gemini sin saldo (prepago agotado). Pausado 1 hora; la sesi\xF3n no pierde intentos. Recarga el saldo en Google AI Studio." };
+    if (e instanceof SinCredito) return { ok: true, accion: "sin_credito", detalle: "Gemini sin saldo (prepago agotado). Pausado 6 horas; la sesi\xF3n no pierde intentos. Recarga el saldo en Google AI Studio." };
     throw e;
   }
 }
@@ -15348,6 +15483,7 @@ async function resumenComisionesBoletin(boletin, opciones = {}) {
 }
 
 // server/routes/apiRoutes.ts
+init_usoFirestore();
 init_actasCamaraService();
 init_senadoService();
 
@@ -19732,9 +19868,9 @@ async function getIneVigente() {
 
 // server/services/datosAbiertosService.ts
 var SLUG = /^[a-z0-9][a-z0-9_\-]{2,160}$/i;
-async function ckanDataset(slug3) {
-  if (!SLUG.test(slug3)) throw new Error("slug inv\xE1lido");
-  const r = await fetch(`https://datos.gob.cl/api/3/action/package_show?id=${encodeURIComponent(slug3)}`, {
+async function ckanDataset(slug4) {
+  if (!SLUG.test(slug4)) throw new Error("slug inv\xE1lido");
+  const r = await fetch(`https://datos.gob.cl/api/3/action/package_show?id=${encodeURIComponent(slug4)}`, {
     headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 (compatible; Legislacion++)" },
     signal: AbortSignal.timeout(2e4)
   });
@@ -19743,7 +19879,7 @@ async function ckanDataset(slug3) {
   const d = j?.result;
   if (!d) throw new Error("dataset no encontrado");
   return {
-    slug: slug3,
+    slug: slug4,
     titulo: d.title,
     organizacion: d.organization?.title || "",
     actualizado: d.metadata_modified,
@@ -20745,6 +20881,7 @@ async function asegurarIndiceOficial() {
   }
 }
 var apiRouter = Router();
+apiRouter.use((req, _res, next) => contextoRuta.run(req.path, next));
 apiRouter.get("/auth/estado", (req, res) => {
   const s = sesionActual(req);
   const conf = authConfigurada();
@@ -21124,6 +21261,7 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
       }
     }
     await escribirDoc2(`proyectos_comision/${comisionId}`, { filas: JSON.stringify(filas), comiid: String(body.comiid), actualizado: (/* @__PURE__ */ new Date()).toISOString(), total: filas.length });
+    await escribirDoc2("registro_indice/proyectos_comision", { actualizado: (/* @__PURE__ */ new Date()).toISOString() }).catch(() => void 0);
     res.json({ ok: true, proyectos: filas.length, eventos });
   } catch (err) {
     res.status(500).json({ ok: false, error: err?.message || String(err) });

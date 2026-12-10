@@ -174,7 +174,7 @@ async function buscarVideo(t: Trabajo): Promise<string | null> {
 
 /** Gemini sin saldo (prepago agotado o facturación): no es culpa de la sesión, no debe contar como intento. */
 export const esSinCredito = (m?: string) => /HTTP 402|prepayment credits are depleted/i.test(String(m || ""));
-const PAUSA_SIN_CREDITO_MS = 60 * 60 * 1000;
+const PAUSA_SIN_CREDITO_MS = 6 * 60 * 60 * 1000; // cada reintento recorre el registro: cada 6 horas, no cada hora
 async function pausarPorCredito(motivo: string) {
   await escribirDoc(`${COLA}/_control`, { sinCreditoHasta: new Date(Date.now() + PAUSA_SIN_CREDITO_MS).toISOString(), sinCreditoMotivo: motivo.slice(0, 300) }).catch(() => undefined);
 }
@@ -311,7 +311,7 @@ export async function leerControl(): Promise<ControlAuto> {
 export async function fijarControl(cambios: Partial<ControlAuto>) {
   await escribirDoc(`${COLA}/_control`, cambios as any);
 }
-const SIN_TRABAJO = new Set(["nada", "tope", "inactiva", "sin_youtube", "ocupado", "sin_credito"]);
+const SIN_TRABAJO = new Set(["nada", "tope", "inactiva", "sin_youtube", "ocupado", "sin_credito", "cuota"]);
 /** Pide el siguiente paso a la propia app (no espera el trabajo: responde al instante y sigue por detrás). */
 export async function siguientePaso(base: string): Promise<void> {
   const secreto = String(process.env.CRON_SECRET || "").trim();
@@ -341,6 +341,9 @@ export async function pasoTranscripcionAutomatica(): Promise<{ ok: boolean; acci
 }
 
 async function pasoConBloqueo(): Promise<{ ok: boolean; accion: string; sesion?: string; detalle: string; fichas?: string[] }> {
+  // Cuota gratuita de Firestore: sobre el límite diario, el trabajo de fondo espera al día siguiente (los usuarios no).
+  const { fondoSinPresupuesto, LIMITE_FONDO } = await import("./usoFirestore");
+  if (await fondoSinPresupuesto(leerDoc)) return { ok: true, accion: "cuota", detalle: `Pausa por cuota: hoy ya se usaron más de ${LIMITE_FONDO.toLocaleString("es-CL")} lecturas de Firestore. Se retoma solo cuando se renueve (madrugada).` };
   // La precarga de fichas no depende de la transcripción automática: corre en cada paso (una por vez).
   const fichas = await Promise.race([precargarFichas(1).catch(() => [] as string[]), new Promise<string[]>((r) => setTimeout(() => r([]), 60_000))]);
   const r = await pasoTranscripcion();
@@ -361,7 +364,9 @@ async function pasoConBloqueo(): Promise<{ ok: boolean; accion: string; sesion?:
   if (!historial && LIBRES.includes(r.accion)) {
     const od: any = await leerDoc("registro_indice/opendata_camara").catch(() => null);
     const vieja = !od?.ultima || Date.now() - Date.parse(od.ultima) > 20 * 3600 * 1000 || !(Number(od?.sesiones || 0) > 0);
-    const intentoReciente = od?.intentoEn && Date.now() - Date.parse(od.intentoEn) < 30 * 60 * 1000;
+    // Si el servicio viene fallando (sin sesiones), se reintenta cada 6 horas en vez de cada 30 minutos.
+    const espera = Number(od?.sesiones || 0) > 0 ? 30 * 60 * 1000 : 6 * 3600 * 1000;
+    const intentoReciente = od?.intentoEn && Date.now() - Date.parse(od.intentoEn) < espera;
     if (vieja && !intentoReciente) {
       await escribirDoc("registro_indice/opendata_camara", { intentoEn: new Date().toISOString() }).catch(() => undefined);
       const { sincronizarSesionesCamaraOpendata } = await import("./actasCamaraService");
@@ -382,7 +387,7 @@ async function pasoTranscripcion(): Promise<{ ok: boolean; accion: string; sesio
   }
   try { return await pasoTranscripcionConCredito(ctrl); }
   catch (e: any) {
-    if (e instanceof SinCredito) return { ok: true, accion: "sin_credito", detalle: "Gemini sin saldo (prepago agotado). Pausado 1 hora; la sesión no pierde intentos. Recarga el saldo en Google AI Studio." };
+    if (e instanceof SinCredito) return { ok: true, accion: "sin_credito", detalle: "Gemini sin saldo (prepago agotado). Pausado 6 horas; la sesión no pierde intentos. Recarga el saldo en Google AI Studio." };
     throw e;
   }
 }

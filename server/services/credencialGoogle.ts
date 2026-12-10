@@ -1,3 +1,4 @@
+import * as uso from "./usoFirestore";
 // Credencial privada de Google (cuenta de servicio de Firebase) para que el servidor lea y escriba en Firestore
 // con las reglas cerradas, y para entregar al navegador un pase temporal (custom token) solo después del ingreso.
 // La cuenta de servicio va SOLO en Vercel: variable FIREBASE_SERVICE_ACCOUNT con el JSON completo (o en base64).
@@ -72,9 +73,40 @@ export function instalarCredencialFirestore() {
         u.searchParams.delete("key");
         const headers = new Headers(init?.headers || (typeof entrada === "object" && entrada?.headers) || undefined);
         headers.set("Authorization", `Bearer ${token}`);
-        return fetchOriginal(u.toString(), { ...init, headers });
+        const r = await fetchOriginal(u.toString(), { ...init, headers });
+        contarUso(u, String(init?.method || "GET").toUpperCase(), r);
+        return r;
       }
     }
     return fetchOriginal(entrada, init);
   }) as typeof fetch;
+}
+
+/** Cuenta lecturas y escrituras de cada llamada a Firestore (sin esperar: lee una copia de la respuesta). */
+function contarUso(u: URL, metodo: string, r: Response) {
+  if (!r.ok) return;
+  const ruta = u.pathname;
+  const enviar = enviarUso;
+  if (/:runQuery$|:batchGet$/.test(ruta)) {
+    r.clone().json().then((filas: any) => { const n = Array.isArray(filas) ? filas.filter((x) => x.document || x.found).length : 0; uso.contar(Math.max(1, n), 0, enviar); }).catch(() => undefined);
+  } else if (/:runAggregationQuery$/.test(ruta)) uso.contar(1, 0, enviar);
+  else if (/:commit$/.test(ruta) || metodo === "PATCH" || metodo === "DELETE") uso.contar(0, 1, enviar);
+  else if (metodo === "GET") uso.contar(1, 0, enviar);
+}
+
+/** Suma lo contado al documento del día con incrementos atómicos (no lee nada). */
+async function enviarUso() {
+  const p = uso.tomarPendiente();
+  if (!p.lecturas && !p.escrituras) return;
+  const proy = process.env.VITE_FIREBASE_PROJECT_ID || "";
+  const token = await tokenAcceso().catch(() => null);
+  if (!proy || !token) { uso.devolverPendiente(p); return; }
+  const doc = `projects/${proy}/databases/(default)/documents/uso_firestore/${p.dia}`;
+  const inc = (fieldPath: string, n: number) => ({ fieldPath, increment: { integerValue: String(n) } });
+  const r = await fetchOriginal(`https://firestore.googleapis.com/v1/projects/${proy}/databases/(default)/documents:commit`, {
+    method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ writes: [{ transform: { document: doc, fieldTransforms: [inc("lecturas", p.lecturas), inc("escrituras", p.escrituras), ...Object.entries(p.rutas).map(([k, v]) => inc(`rutas.${k}`, v))] } }] }),
+    signal: AbortSignal.timeout(10000),
+  }).catch(() => null);
+  if (!r?.ok) uso.devolverPendiente(p);
 }

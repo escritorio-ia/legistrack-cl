@@ -18,16 +18,16 @@ export function boletinNormal(b: string): string {
   return m ? `${m[1]}-${m[2].padStart(2, "0")}` : "";
 }
 
-type Indice = { mapa: Record<string, string>; solicitudes: string[]; fallidos: Record<string, string> };
+type Indice = { mapa: Record<string, string>; solicitudes: string[]; fallidos: Record<string, string>; resumen: Record<string, Record<string, string>> };
 async function leerIndice(): Promise<Indice> {
   // Si la lectura falla (p. ej. cuota de Firestore agotada) se lanza el error: devolver un índice vacío haría que
   // la siguiente escritura borrara el bueno.
   const d: any = await leerDoc(INDICE);
   const json = (t: any, def: any) => { try { return t ? JSON.parse(t) : def; } catch { return def; } };
-  return { mapa: json(d?.mapa, {}), solicitudes: json(d?.solicitudes, []), fallidos: json(d?.fallidos, {}) };
+  return { mapa: json(d?.mapa, {}), solicitudes: json(d?.solicitudes, []), fallidos: json(d?.fallidos, {}), resumen: json(d?.resumen, {}) };
 }
 async function guardarIndice(i: Indice) {
-  await escribirDoc(INDICE, { mapa: JSON.stringify(i.mapa), solicitudes: JSON.stringify(i.solicitudes.slice(0, 300)), fallidos: JSON.stringify(i.fallidos), actualizado: new Date().toISOString() });
+  await escribirDoc(INDICE, { mapa: JSON.stringify(i.mapa), solicitudes: JSON.stringify(i.solicitudes.slice(0, 300)), fallidos: JSON.stringify(i.fallidos), resumen: JSON.stringify(i.resumen), actualizado: new Date().toISOString() });
 }
 
 export async function fichaGuardada(boletin: string): Promise<{ proyecto: Proyecto; actualizado: string } | null> {
@@ -69,16 +69,22 @@ export async function boletinesPendientes(n = 60): Promise<{ boletines: string[]
 }
 
 const CAMPOS = ["titulo", "estado", "etapa", "subetapa", "urgencia", "autores", "comisionActual"] as const;
-const camposResumen = (p: Proyecto) => Object.fromEntries(CAMPOS.map((k) => [k, String((p as any)[k] || "")]));
+const camposResumen = (p: Proyecto) => Object.fromEntries(CAMPOS.map((k) => [k, String((p as any)[k] || "").slice(0, 160)]));
 let cacheResumen: { en: number; mapa: Map<string, Record<string, string>> } | null = null;
 
 /** Estado, etapa, urgencia, autores y comisión de todas las fichas guardadas (para el listado y sus filtros). */
 export async function resumenesFichas(): Promise<Map<string, Record<string, string>>> {
-  if (cacheResumen && Date.now() - cacheResumen.en < 30 * 60 * 1000) return cacheResumen.mapa;
-  const filas = await consultar({ from: [{ collectionId: "fichas_proyecto" }], select: { fields: [...CAMPOS, "actualizado"].map((f) => ({ fieldPath: f })) }, limit: 20000 }).catch(() => null);
-  if (!filas) return cacheResumen?.mapa || new Map();
-  const mapa = new Map<string, Record<string, string>>();
-  for (const f of filas) mapa.set(f.id, camposAObjeto(f.datos) as any);
+  if (cacheResumen && Date.now() - cacheResumen.en < 15 * 60 * 1000) return cacheResumen.mapa;
+  // Un solo documento (el índice) en vez de leer todas las fichas: cuida la cuota diaria de Firestore.
+  const i = await leerIndice().catch(() => null);
+  if (!i) return cacheResumen?.mapa || new Map();
+  if (!Object.keys(i.resumen).length && Object.keys(i.mapa).length) {
+    // Índice antiguo sin resumen: se arma una vez desde las fichas y se guarda.
+    const filas = await consultar({ from: [{ collectionId: "fichas_proyecto" }], select: { fields: [...CAMPOS].map((f) => ({ fieldPath: f })) }, limit: 20000 }).catch(() => []);
+    for (const f of filas) i.resumen[f.id] = Object.fromEntries(Object.entries(camposAObjeto(f.datos)).map(([k, v]) => [k, String(v || "").slice(0, 160)]));
+    if (filas.length) await guardarIndice(i).catch(() => undefined);
+  }
+  const mapa = new Map<string, Record<string, string>>(Object.entries(i.resumen));
   cacheResumen = { en: Date.now(), mapa };
   return mapa;
 }
@@ -108,6 +114,7 @@ export async function importarFicha(boletin: string, xml: string): Promise<{ ok:
   cacheResumen = null;
   const i = await leerIndice();
   i.mapa[b] = ahora;
+  i.resumen[b] = camposResumen(p);
   i.solicitudes = i.solicitudes.filter((x) => x !== b);
   delete i.fallidos[b];
   await guardarIndice(i);
@@ -119,6 +126,16 @@ let cacheActividad: { en: number; mapa: Map<string, string>; conFuturas: Map<str
  *  Con `conFuturas` incluye también las citadas a futuro. Se guarda 30 minutos para no gastar lecturas. */
 export async function actividadReciente(conFuturas = false): Promise<Map<string, string>> {
   if (cacheActividad && Date.now() - cacheActividad.en < 30 * 60 * 1000) return conFuturas ? cacheActividad.conFuturas : cacheActividad.mapa;
+  // Resultado guardado (1 lectura) si tiene menos de 6 horas; recalcularlo lee todo el registro del período.
+  const guardado: any = await leerDoc("registro_indice/actividad_boletines").catch(() => null);
+  if (guardado?.generado && Date.now() - Date.parse(guardado.generado) < 6 * 3600 * 1000) {
+    try {
+      const mapaG = new Map<string, string>(Object.entries(JSON.parse(guardado.mapa || "{}")));
+      const todasG = new Map<string, string>(Object.entries(JSON.parse(guardado.todas || "{}")));
+      cacheActividad = { en: Date.now(), mapa: mapaG, conFuturas: todasG };
+      return conFuturas ? todasG : mapaG;
+    } catch { /* se recalcula */ }
+  }
   const d = new Date(); const hoy = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const filas = await consultar({
     from: [{ collectionId: "registro_sesiones" }],
@@ -140,6 +157,7 @@ export async function actividadReciente(conFuturas = false): Promise<Map<string,
     }
   }
   cacheActividad = { en: Date.now(), mapa, conFuturas: todas };
+  await escribirDoc("registro_indice/actividad_boletines", { generado: new Date().toISOString(), mapa: JSON.stringify(Object.fromEntries(mapa)), todas: JSON.stringify(Object.fromEntries(todas)) }).catch(() => undefined);
   return conFuturas ? todas : mapa;
 }
 

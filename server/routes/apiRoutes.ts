@@ -6,6 +6,7 @@ import { generarInformeSesion } from "../services/informeSesionService";
 import { pasoTranscripcionAutomatica, estadoTranscripcionAutomatica, pasoEncadenado, leerControl, fijarControl, siguientePaso } from "../services/transcripcionAutomaticaService";
 import { resumenComisionesBoletin } from "../services/resumenBoletinService";
 import { construirHistorial } from "../services/historialService";
+import { contextoRuta } from "../services/usoFirestore";
 import { importarActaCamara, importarSesionCamara, sesionesActasCamaraDeComision, importarDocumentosCamara, documentosCamaraDeComision } from "../services/actasCamaraService";
 import { procesarPresentacionesPendientes } from "../services/senadoService";
 import { salaSemana, importarTablaSenado, sincronizarSala, sesionesSalaDeBoletin } from "../services/salaService";
@@ -137,6 +138,8 @@ import {
 } from "../services/pizarraService";
 
 export const apiRouter = Router();
+// Cada petición queda etiquetada con su ruta, para contar qué gasta las lecturas de Firestore.
+apiRouter.use((req, _res, next) => contextoRuta.run(req.path, next));
 
 // ----------------------------------------------------------------------------
 // Ingreso: toda la API exige sesión, salvo las rutas con protección propia (ver authService.rutaPublica).
@@ -589,6 +592,7 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
       }
     }
     await escribirDoc(`proyectos_comision/${comisionId}`, { filas: JSON.stringify(filas), comiid: String(body.comiid), actualizado: new Date().toISOString(), total: filas.length });
+    await escribirDoc("registro_indice/proyectos_comision", { actualizado: new Date().toISOString() }).catch(() => undefined);
     res.json({ ok: true, proyectos: filas.length, eventos });
   } catch (err: any) { res.status(500).json({ ok: false, error: err?.message || String(err) }); }
 });

@@ -2,7 +2,7 @@
  * Salud de las fuentes: cuándo llegó por última vez cada dato y si está atrasado o falla.
  * Sirve para notar a tiempo que una fuente dejó de llegar (por ejemplo, la extensión dejó de enviar fichas).
  */
-import { leerDoc, consultar, camposAObjeto } from "./firestoreRest";
+import { leerDoc } from "./firestoreRest";
 
 export interface EstadoFuente { fuente: string; estado: "ok" | "atrasada" | "falla"; ultima: string | null; detalle: string; accion?: string }
 
@@ -35,15 +35,24 @@ async function calcular(): Promise<{ generado: string; fuentes: EstadoFuente[] }
 
   const [indice, listas, inv] = await Promise.all([
     leerDoc("fichas_proyecto_indice/estado").catch(() => null),
-    consultar({ from: [{ collectionId: "proyectos_comision" }], select: { fields: [{ fieldPath: "actualizado" }] }, limit: 200 }).catch(() => []),
+    leerDoc("registro_indice/proyectos_comision").catch(() => null),
     import("./inventarioService").then((m) => m.inventarioDatos()).catch(() => null) as Promise<any>,
   ]);
 
   let fichas = 0; try { fichas = Object.keys(JSON.parse(String((indice as any)?.mapa || "{}"))).length; } catch { /* sin índice */ }
   out.push(porTiempo("Fichas de proyectos (extensión)", (indice as any)?.actualizado || null, 6, `${fichas} fichas oficiales guardadas`, `La extensión envía 60 fichas cada 2 horas. ${reloj}`));
 
-  const ultLista = listas.map((f) => String(camposAObjeto(f.datos).actualizado || "")).filter(Boolean).sort().pop() || null;
-  out.push(porTiempo("Proyectos por comisión (extensión)", ultLista, 36, `${listas.length} comisiones con lista oficial`, `Se actualizan una vez al día. ${reloj}`));
+  out.push(porTiempo("Proyectos por comisión (extensión)", (listas as any)?.actualizado || null, 36, "listas oficiales de tramitación por comisión", `Se actualizan una vez al día. ${reloj}`));
+
+  // Uso de la cuota gratuita de Firestore hoy (lo cuenta el propio servidor).
+  const { diaCuota, LIMITE_FONDO } = await import("./usoFirestore");
+  const uso: any = await leerDoc(`uso_firestore/${diaCuota()}`).catch(() => null);
+  if (uso) {
+    const l = Number(uso.lecturas || 0);
+    const top = Object.entries(uso.rutas || {}).sort((a: any, b: any) => b[1] - a[1]).slice(0, 3).map(([k, v]) => `${k} ${Number(v).toLocaleString("es-CL")}`).join(", ");
+    out.push({ fuente: "Cuota de Firestore (hoy)", ultima: null, estado: l > 45000 ? "falla" : l > LIMITE_FONDO ? "atrasada" : "ok",
+      detalle: `${l.toLocaleString("es-CL")} de 50.000 lecturas gratuitas${top ? ` · más usadas: ${top}` : ""}`, accion: l > LIMITE_FONDO ? "Los trabajos de fondo quedan en pausa hasta que se renueve la cuota (madrugada)." : undefined });
+  }
 
   out.push(porTiempo("Actas de la Cámara (extensión)", inv?.ultimas?.actaCamara || null, 48, `${inv?.totales?.camaraActas ?? "—"} actas`, `La revisión diaria de la Cámara las trae. ${reloj}`));
 
