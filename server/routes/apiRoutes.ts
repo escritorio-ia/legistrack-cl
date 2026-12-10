@@ -185,7 +185,6 @@ for (const metodo of ["get", "post", "put", "delete", "patch"] as const) {
     );
 }
 
-const ALERTA_ITEMS: Alerta[] = [];
 const liveDiscoveredProyectos: Proyecto[] = [];
 
 // ============================================================================
@@ -476,9 +475,25 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
     const { filasDesdeHtmlTramitacion } = await import("../services/senadoService");
     const filas = filasDesdeHtmlTramitacion(String(body?.html || ""));
     if (!filas.length) return res.status(422).json({ ok: false, error: "La página no trae proyectos legibles." });
-    const { escribirDoc } = await import("../services/firestoreRest");
+    const { escribirDoc, leerDoc } = await import("../services/firestoreRest");
+    // Cambios frente a la lista anterior (estado distinto o proyecto nuevo en la comisión): quedan como eventos
+    // para las alertas. La primera lista de una comisión no genera eventos (no hay con qué comparar).
+    const previo: any = await leerDoc(`proyectos_comision/${comisionId}`).catch(() => null);
+    let eventos = 0;
+    if (previo?.filas) {
+      const antes = new Map<string, string>((JSON.parse(previo.filas) as any[]).map((f) => [f.boletin, f.estado]));
+      const nombre = String(body?.nombre || comisionId);
+      const fecha = new Date().toISOString();
+      for (const f of filas) {
+        const a = antes.get(f.boletin);
+        if (a === f.estado) continue;
+        if (eventos >= 50) break;
+        await escribirDoc(`eventos_proyectos/${comisionId}_${f.boletin}_${fecha.slice(0, 10)}`, { boletin: f.boletin, comisionId, comision: nombre, tipo: a === undefined ? "ingreso" : "estado", antes: a || "", despues: f.estado, fecha }).catch(() => undefined);
+        eventos++;
+      }
+    }
     await escribirDoc(`proyectos_comision/${comisionId}`, { filas: JSON.stringify(filas), comiid: String(body.comiid), actualizado: new Date().toISOString(), total: filas.length });
-    res.json({ ok: true, proyectos: filas.length });
+    res.json({ ok: true, proyectos: filas.length, eventos });
   } catch (err: any) { res.status(500).json({ ok: false, error: err?.message || String(err) }); }
 });
 
@@ -1683,22 +1698,14 @@ apiRouter.get("/pizarra/plantilla", exigirTokenPizarra, (req: Request, res: Resp
 // ============================================================================
 // 4. ALERTAS & SALA EN VIVO
 // ============================================================================
-apiRouter.get("/alertas", (req: Request, res: Response) => {
-  res.json(ALERTA_ITEMS);
-});
-
-apiRouter.post("/alertas/crear", (req: Request, res: Response) => {
-  const { titulo, subtitulo, boletinId } = req.body;
-  const newAlert: Alerta = {
-    id: "alert" + (ALERTA_ITEMS.length + 1),
-    titulo: titulo || "Nueva Alerta",
-    subtitulo: subtitulo || "",
-    boletinId: boletinId || "",
-    tiempo: "Ahora",
-    tipo: "indicador"
-  };
-  ALERTA_ITEMS.unshift(newAlert);
-  res.json({ success: true, alert: newAlert });
+// Alertas reales de los boletines seguidos (registro oficial, informes de sesión y cambios de estado oficiales).
+// Ya no existen alertas simuladas ni creadas a mano.
+apiRouter.get("/alertas", async (req: Request, res: Response) => {
+  try {
+    const { alertasReales } = await import("../services/alertasService");
+    const boletines = String(req.query.boletines || "").split(",").map((x) => x.trim()).filter(Boolean);
+    res.json(await alertasReales(boletines));
+  } catch (err: any) { res.json([]); }
 });
 
 // Alertas por tópico: en vez de un filtro de palabras clave en el cliente

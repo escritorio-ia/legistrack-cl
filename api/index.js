@@ -13307,6 +13307,104 @@ var init_inventarioService = __esm({
   }
 });
 
+// server/services/alertasService.ts
+var alertasService_exports = {};
+__export(alertasService_exports, {
+  alertasReales: () => alertasReales
+});
+async function alertasReales(boletinesEntrada) {
+  const boletines = Array.from(new Set(boletinesEntrada.map(normalizar).filter(Boolean))).slice(0, 60);
+  if (!boletines.length) return [];
+  const hoy2 = hoyChile3(), desde = sumarDias3(hoy2, -30);
+  const out = [];
+  for (const grupo of trozos(boletines, 30)) {
+    const filas = await consultar({ from: [{ collectionId: "registro_sesiones" }], where: { fieldFilter: { field: { fieldPath: "boletines" }, op: "ARRAY_CONTAINS_ANY", value: { arrayValue: { values: grupo.map((b) => ({ stringValue: b })) } } } }, limit: 400 }).catch(() => []);
+    for (const s of unirSesionesLeidas(filas.map((f) => combinarSesion(f.id, f.datos)))) {
+      if (!s.fecha || s.fecha < desde) continue;
+      const futura = s.fecha >= hoy2;
+      for (const b of (s.boletines || []).filter((x) => grupo.includes(x))) {
+        const punto = (s.puntos || []).find((p) => (p.boletines || []).includes(b));
+        out.push({
+          id: `cit-${s.id}-${b}`,
+          boletinId: b,
+          tipo: "citacion",
+          fecha: s.fecha,
+          tiempo: cuando(s.fecha),
+          fuente: "registro oficial de sesiones",
+          titulo: futura ? `Citado: ${s.comisionNombre} tratar\xE1 el bolet\xEDn ${b}` : `En sesi\xF3n: ${s.comisionNombre} trat\xF3 el bolet\xEDn ${b}`,
+          subtitulo: [`${s.camara} \xB7 ${s.fecha}${s.hora ? ` \xB7 ${s.hora}` : ""}`, punto?.texto ? String(punto.texto).slice(0, 220) : ""].filter(Boolean).join(" \u2014 ")
+        });
+      }
+    }
+  }
+  for (const grupo of trozos(boletines, 30)) {
+    const filas = await consultar({ from: [{ collectionId: "analisis_videos_sesion" }], where: { fieldFilter: { field: { fieldPath: "boletines" }, op: "ARRAY_CONTAINS_ANY", value: { arrayValue: { values: grupo.map((b) => ({ stringValue: b })) } } } }, select: { fields: ["tipo", "comision", "fecha", "boletines", "updatedAt"].map((f) => ({ fieldPath: f })) }, limit: 300 }).catch(() => []);
+    for (const f of filas) {
+      const d = camposAObjeto(f.datos);
+      if (d.tipo !== "informe") continue;
+      const fecha = String(d.fecha || "").slice(0, 10) || String(d.updatedAt || "").slice(0, 10);
+      if (fecha && fecha < desde) continue;
+      for (const b of (d.boletines || []).map(normalizar).filter((x) => grupo.includes(x))) {
+        out.push({
+          id: `inf-${f.id}-${b}`,
+          boletinId: b,
+          tipo: "indicador",
+          fecha,
+          tiempo: cuando(fecha),
+          fuente: "informe de sesi\xF3n",
+          titulo: `Informe de sesi\xF3n disponible: ${d.comision || "comisi\xF3n"}`,
+          subtitulo: `Sesi\xF3n del ${fecha || "fecha no informada"} en que se trat\xF3 el bolet\xEDn ${b}. \xC1brelo desde la comisi\xF3n o el proyecto.`
+        });
+      }
+    }
+  }
+  for (const grupo of trozos(boletines, 30)) {
+    const filas = await consultar({ from: [{ collectionId: "eventos_proyectos" }], where: { fieldFilter: { field: { fieldPath: "boletin" }, op: "IN", value: { arrayValue: { values: grupo.map((b) => ({ stringValue: b })) } } } }, limit: 300 }).catch(() => []);
+    for (const f of filas) {
+      const d = camposAObjeto(f.datos);
+      const fecha = String(d.fecha || "").slice(0, 10);
+      if (fecha && fecha < desde) continue;
+      out.push({
+        id: `ev-${f.id}`,
+        boletinId: d.boletin,
+        tipo: /publicad|ley|aprobad/i.test(d.despues || "") ? "votacion" : "indicador",
+        fecha,
+        tiempo: cuando(fecha),
+        fuente: "lista oficial de tramitaci\xF3n",
+        titulo: d.tipo === "ingreso" ? `Ingres\xF3 a ${d.comision}: bolet\xEDn ${d.boletin}` : `Cambio de estado: bolet\xEDn ${d.boletin}`,
+        subtitulo: d.tipo === "ingreso" ? `Aparece en la lista oficial de la comisi\xF3n con estado "${d.despues}".` : `En ${d.comision}: "${d.antes}" \u2192 "${d.despues}".`
+      });
+    }
+  }
+  return out.sort((a, b) => {
+    const fa = a.fecha >= hoy2, fb = b.fecha >= hoy2;
+    if (fa !== fb) return fa ? -1 : 1;
+    return fa ? a.fecha.localeCompare(b.fecha) : b.fecha.localeCompare(a.fecha);
+  }).slice(0, 200);
+}
+var normalizar, hoyChile3, sumarDias3, cuando, trozos;
+var init_alertasService = __esm({
+  "server/services/alertasService.ts"() {
+    init_firestoreRest();
+    init_registroSesionesService();
+    normalizar = (b) => {
+      const m = String(b || "").replace(/\./g, "").match(/(\d{3,6})-(\d{1,2})/);
+      return m ? `${m[1]}-${m[2].padStart(2, "0")}` : "";
+    };
+    hoyChile3 = () => new Date(Date.now() - 3 * 3600 * 1e3).toISOString().slice(0, 10);
+    sumarDias3 = (iso3, n) => new Date(Date.parse(`${iso3}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+    cuando = (iso3) => {
+      const hoy2 = hoyChile3();
+      if (!iso3) return "Fecha no informada";
+      const d = iso3.slice(0, 10);
+      if (d === hoy2) return "Hoy";
+      const dias2 = Math.round((Date.parse(`${d}T12:00:00Z`) - Date.parse(`${hoy2}T12:00:00Z`)) / 864e5);
+      return dias2 > 0 ? dias2 === 1 ? "Ma\xF1ana" : `En ${dias2} d\xEDas` : dias2 === -1 ? "Ayer" : `Hace ${-dias2} d\xEDas`;
+    };
+    trozos = (xs, n) => Array.from({ length: Math.ceil(xs.length / n) }, (_, i) => xs.slice(i * n, i * n + n));
+  }
+});
+
 // server/vercelHandler.ts
 import express from "express";
 
@@ -17524,23 +17622,23 @@ function seleccionarFragmentosRelevantes(texto, query, max2) {
   if (texto.length <= max2) return texto;
   const terminos3 = (query || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
   const TAM = 1400;
-  const trozos = [];
+  const trozos2 = [];
   for (let i = 0, k = 0; i < texto.length; i += TAM, k++) {
     const txt = texto.slice(i, i + TAM);
     const plano = txt.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
     const hits = terminos3.reduce((n, w) => n + (plano.includes(w) ? 1 : 0), 0);
     const juridico = (txt.match(new RegExp(PALABRAS_JURIDICAS.source, "gi")) || []).length;
-    trozos.push({ i: k, txt, score: hits * 3 + Math.min(juridico, 6) });
+    trozos2.push({ i: k, txt, score: hits * 3 + Math.min(juridico, 6) });
   }
   const elegidos = /* @__PURE__ */ new Set([0, 1, 2]);
-  let largo = trozos.slice(0, 3).reduce((n, t) => n + t.txt.length, 0);
-  for (const t of [...trozos].sort((a, b) => b.score - a.score)) {
+  let largo = trozos2.slice(0, 3).reduce((n, t) => n + t.txt.length, 0);
+  for (const t of [...trozos2].sort((a, b) => b.score - a.score)) {
     if (largo >= max2) break;
     if (elegidos.has(t.i) || t.score === 0) continue;
     elegidos.add(t.i);
     largo += t.txt.length;
   }
-  return trozos.filter((t) => elegidos.has(t.i)).map((t) => t.txt).join("\n[...]\n").slice(0, max2);
+  return trozos2.filter((t) => elegidos.has(t.i)).map((t) => t.txt).join("\n[...]\n").slice(0, max2);
 }
 var IDIOMA_CELLAR2 = { ES: "spa", EN: "eng", FR: "fra", DE: "deu", PT: "por", IT: "ita" };
 async function fetchTextoFuenteConProveniencia(url, query) {
@@ -20419,7 +20517,6 @@ for (const metodo of ["get", "post", "put", "delete", "patch"]) {
     )
   );
 }
-var ALERTA_ITEMS = [];
 var liveDiscoveredProyectos = [];
 apiRouter.get("/health", async (req, res) => {
   const aiStatus = req.query.real === "true" ? await testearProveedoresIAReal() : getAIProvidersStatus();
@@ -20655,9 +20752,23 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
     const { filasDesdeHtmlTramitacion: filasDesdeHtmlTramitacion2 } = await Promise.resolve().then(() => (init_senadoService(), senadoService_exports));
     const filas = filasDesdeHtmlTramitacion2(String(body?.html || ""));
     if (!filas.length) return res.status(422).json({ ok: false, error: "La p\xE1gina no trae proyectos legibles." });
-    const { escribirDoc: escribirDoc2 } = await Promise.resolve().then(() => (init_firestoreRest(), firestoreRest_exports));
+    const { escribirDoc: escribirDoc2, leerDoc: leerDoc2 } = await Promise.resolve().then(() => (init_firestoreRest(), firestoreRest_exports));
+    const previo = await leerDoc2(`proyectos_comision/${comisionId}`).catch(() => null);
+    let eventos = 0;
+    if (previo?.filas) {
+      const antes = new Map(JSON.parse(previo.filas).map((f) => [f.boletin, f.estado]));
+      const nombre = String(body?.nombre || comisionId);
+      const fecha = (/* @__PURE__ */ new Date()).toISOString();
+      for (const f of filas) {
+        const a = antes.get(f.boletin);
+        if (a === f.estado) continue;
+        if (eventos >= 50) break;
+        await escribirDoc2(`eventos_proyectos/${comisionId}_${f.boletin}_${fecha.slice(0, 10)}`, { boletin: f.boletin, comisionId, comision: nombre, tipo: a === void 0 ? "ingreso" : "estado", antes: a || "", despues: f.estado, fecha }).catch(() => void 0);
+        eventos++;
+      }
+    }
     await escribirDoc2(`proyectos_comision/${comisionId}`, { filas: JSON.stringify(filas), comiid: String(body.comiid), actualizado: (/* @__PURE__ */ new Date()).toISOString(), total: filas.length });
-    res.json({ ok: true, proyectos: filas.length });
+    res.json({ ok: true, proyectos: filas.length, eventos });
   } catch (err) {
     res.status(500).json({ ok: false, error: err?.message || String(err) });
   }
@@ -21761,21 +21872,14 @@ apiRouter.get("/pizarra/plantilla", exigirTokenPizarra, (req, res) => {
   res.setHeader("Content-Disposition", 'attachment; filename="plantilla_pizarra_atp.csv"');
   res.send("\uFEFF" + PLANTILLA_CSV);
 });
-apiRouter.get("/alertas", (req, res) => {
-  res.json(ALERTA_ITEMS);
-});
-apiRouter.post("/alertas/crear", (req, res) => {
-  const { titulo, subtitulo, boletinId } = req.body;
-  const newAlert = {
-    id: "alert" + (ALERTA_ITEMS.length + 1),
-    titulo: titulo || "Nueva Alerta",
-    subtitulo: subtitulo || "",
-    boletinId: boletinId || "",
-    tiempo: "Ahora",
-    tipo: "indicador"
-  };
-  ALERTA_ITEMS.unshift(newAlert);
-  res.json({ success: true, alert: newAlert });
+apiRouter.get("/alertas", async (req, res) => {
+  try {
+    const { alertasReales: alertasReales2 } = await Promise.resolve().then(() => (init_alertasService(), alertasService_exports));
+    const boletines = String(req.query.boletines || "").split(",").map((x) => x.trim()).filter(Boolean);
+    res.json(await alertasReales2(boletines));
+  } catch (err) {
+    res.json([]);
+  }
 });
 apiRouter.post("/alertas/evaluar-topicos", async (req, res) => {
   const { keywords } = req.body;

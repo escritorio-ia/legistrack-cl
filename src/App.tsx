@@ -295,7 +295,8 @@ export default function App() {
   };
 
   const refreshAlertsCount = () => {
-    fetch("/api/alertas")
+    if (!followedProys.length) { setActiveAlertsCount(0); return; }
+    fetch(`/api/alertas?boletines=${encodeURIComponent(followedProys.join(","))}`)
       .then(res => res.json())
       .then(data => {
         if (Array.isArray(data)) {

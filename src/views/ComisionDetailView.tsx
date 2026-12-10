@@ -400,22 +400,12 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
     window.open(url, "_blank");
   };
 
-  const handleTriggerCitacionAlert = (ses: SesionItem) => {
-    const bId = extractBoletinId(ses.materia) || (comision?.proyectos && comision.proyectos.length > 0 ? comision.proyectos[0].id : "");
-    fetch("/api/alertas/crear", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        titulo: `🔔 Citación Convocada: ${comision?.nombre}`,
-        subtitulo: `${ses.citacionNumero || "Sesión"} para ${ses.fecha} (${ses.hora || "10:30 hrs"}). Materia: ${ses.materia.slice(0, 90)}...`,
-        boletinId: bId
-      })
-    }).then(() => {
-      showToast("¡Alerta de citación registrada en su Centro de Notificaciones!");
-    }).catch(() => {
-      showToast("Alerta guardada en el sistema.");
-    });
+  // Las alertas ya no se crean a mano: se generan solas para los proyectos que sigues (citaciones del registro
+  // oficial, informes de sesión y cambios de estado). Este botón ahora solo lo explica.
+  const handleTriggerCitacionAlert = (_ses: SesionItem) => {
+    showToast("Las alertas son automáticas: sigue el proyecto (estrella) y verás sus citaciones, sesiones e informes en Alertas.");
   };
+
 
   const applyCitacionTemplate = (templateType: "ordinaria" | "audiencias" | "votacion") => {
     const now = new Date();

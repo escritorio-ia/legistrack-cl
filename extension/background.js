@@ -430,7 +430,7 @@ async function sincronizarProyectosComisiones(forzar = false) {
       let charset = (tipo.match(/charset=([\w-]+)/i) || [])[1];
       if (!charset) { const cabeza = new TextDecoder("latin1").decode(bytes.slice(0, 2000)); charset = (cabeza.match(/charset=["']?([\w-]+)/i) || [])[1] || "utf-8"; }
       let html; try { html = new TextDecoder(charset).decode(bytes); } catch { html = new TextDecoder("utf-8").decode(bytes); }
-      const j = await enviar("/api/comision/proyectos/importar", { comisionId: c.comisionId, comiid: c.comiid, html });
+      const j = await enviar("/api/comision/proyectos/importar", { comisionId: c.comisionId, comiid: c.comiid, nombre: c.nombre, html });
       ok++; proyectos += j.proyectos || 0;
     } catch { errores++; }
     await new Promise((res) => setTimeout(res, 1200)); // sin apuro: no cargar el sitio del Senado

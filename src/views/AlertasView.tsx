@@ -35,64 +35,13 @@ interface AlertasViewProps {
   toggleFollowProy?: (id: string) => void;
 }
 
-const DEFAULT_ALERTAS: Alerta[] = [
-  {
-    id: "alt-1",
-    titulo: "Urgencia Suma: Teletrabajo para Cuidadoras",
-    subtitulo: "El Ejecutivo renovó la calificación de 'Suma Urgencia' para el Boletín N° 16.621-13 radicado en la Comisión de Trabajo.",
-    fecha: "Hoy, 10:45",
-    tipo: "indicador",
-    boletinId: "16.621-13",
-    leida: false
-  },
-  {
-    id: "alt-2",
-    titulo: "Citación a Sesión Especial: Reforma a Carrera Judicial",
-    subtitulo: "Convocada sesión especial en Comisión de Constitución para votar indicaciones al Boletín N° 15.431-07 a las 15:00 hrs.",
-    fecha: "Hoy, 09:15",
-    tipo: "citacion",
-    boletinId: "15.431-07",
-    leida: false
-  },
-  {
-    id: "alt-3",
-    titulo: "Votación en Sala: Ley Marco de Ciberseguridad",
-    subtitulo: "Aprobada por 118 votos a favor en la Sala de la Cámara de Diputados. Pasa a tercer trámite constitucional.",
-    fecha: "Ayer, 18:30",
-    tipo: "votacion",
-    boletinId: "15.431-11",
-    leida: true
-  },
-  {
-    id: "alt-4",
-    titulo: "Publicación en Diario Oficial: Ley N° 21.643 (Ley Karin)",
-    subtitulo: "Entró en vigencia la normativa de prevención, investigación y sanción del acoso laboral, sexual o de violencia en el trabajo.",
-    fecha: "01 Sep 2026",
-    tipo: "indicador",
-    boletinId: "16.621-13",
-    leida: true
-  }
-];
+// Ya no hay alertas de ejemplo: solo alertas reales de los boletines seguidos (ver /api/alertas).
 
 export default function AlertasView({ followedProys = [], toggleFollowProy }: AlertasViewProps) {
-  const [alertas, setAlertas] = useState<Alerta[]>(() => {
-    const saved = localStorage.getItem("app_alertas_list");
-    if (saved) {
-      try {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      } catch (e) {}
-    }
-    return DEFAULT_ALERTAS;
-  });
+  const [alertas, setAlertas] = useState<Alerta[]>([]);
   const [proyectos, setProyectos] = useState<Proyecto[]>(() => getAllMasterProyectos());
   const [loading, setLoading] = useState(false);
   
-  // Custom form state for simulated alert creation
-  const [newAlertTitle, setNewAlertTitle] = useState("");
-  const [newAlertDesc, setNewAlertDesc] = useState("");
-  const [newAlertBoletin, setNewAlertBoletin] = useState("16.621-13");
-  const [showSimulateForm, setShowSimulateForm] = useState(false);
 
   // Filter alert state
   const [typeFilter, setTypeFilter] = useState<"all" | "indicador" | "citacion" | "votacion">("all");
@@ -166,62 +115,27 @@ export default function AlertasView({ followedProys = [], toggleFollowProy }: Al
     }
   });
 
+  // Alertas reales: citaciones y sesiones del registro oficial, informes de sesión y cambios de estado en la
+  // lista oficial de tramitación, para los boletines que sigues.
   const fetchAlerts = () => {
+    setLoading(true);
     Promise.all([
-      fetch("/api/alertas").then(res => res.json()),
-      fetch("/api/proyectos").then(res => res.json())
+      followedProys.length ? fetch(`/api/alertas?boletines=${encodeURIComponent(followedProys.join(","))}`).then(res => res.json()).catch(() => []) : Promise.resolve([]),
+      fetch("/api/proyectos").then(res => res.json()).catch(() => null)
     ])
       .then(([alertsData, proysData]) => {
-        if (alertsData && alertsData.length > 0) {
-          setAlertas(alertsData);
-          localStorage.setItem("app_alertas_list", JSON.stringify(alertsData));
-        }
-        setProyectos(proysData.resultados || proysData || []);
+        setAlertas(Array.isArray(alertsData) ? alertsData : []);
+        if (proysData) setProyectos(proysData.resultados || proysData || []);
         setLoading(false);
       })
-      .catch(() => {
-        setLoading(false);
-      });
+      .catch(() => setLoading(false));
   };
 
   useEffect(() => {
     fetchAlerts();
-  }, []);
+  }, [followedProys.join(",")]);
 
-  const handleSimulateAlert = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newAlertTitle || !newAlertDesc) {
-      alert("Por favor completa los campos requeridos");
-      return;
-    }
 
-    const newAlert: Alerta = {
-      id: "alt-user-" + Date.now(),
-      titulo: newAlertTitle,
-      subtitulo: newAlertDesc,
-      boletinId: newAlertBoletin,
-      tipo: "indicador",
-      fecha: "Reciente",
-      leida: false
-    };
-
-    const updated = [newAlert, ...alertas];
-    setAlertas(updated);
-    localStorage.setItem("app_alertas_list", JSON.stringify(updated));
-    setNewAlertTitle("");
-    setNewAlertDesc("");
-    setShowSimulateForm(false);
-
-    fetch("/api/alertas/crear", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        titulo: newAlertTitle,
-        subtitulo: newAlertDesc,
-        boletinId: newAlertBoletin
-      })
-    }).catch(() => {});
-  };
 
   const filteredAlerts = alertas.filter(
     a => typeFilter === "all" || a.tipo === typeFilter
@@ -248,17 +162,15 @@ export default function AlertasView({ followedProys = [], toggleFollowProy }: Al
             <Bell className="w-5.5 h-5.5 text-blue-600 shrink-0 animate-bounce" />
           </h1>
           <p className="text-xs text-slate-500 mt-0.5 leading-relaxed font-semibold">
-            Gestione sus suscripciones temáticas, configure boletines preferidos y simule disparadores de alerta legislativa en tiempo real.
+            Alertas reales de los proyectos que sigues: citaciones y sesiones del registro oficial, informes de sesión y cambios de estado en la tramitación oficial.
           </p>
         </div>
         
-        <button 
-          onClick={() => setShowSimulateForm(!showSimulateForm)}
-          className="flex items-center gap-1.5 bg-blue-600 text-white font-semibold text-xs px-4 py-2.5 rounded-lg hover:bg-blue-700 transition-all shrink-0 cursor-pointer shadow-xs self-start md:self-center"
-          id="toggle-simulate-alert-btn"
+        <button
+          onClick={fetchAlerts}
+          className="flex items-center gap-1.5 bg-white border border-slate-300 text-slate-700 font-semibold text-xs px-4 py-2.5 rounded-lg hover:bg-slate-50 transition-all shrink-0 cursor-pointer shadow-xs self-start md:self-center"
         >
-          <Plus className="w-4 h-4" />
-          <span>Simular Alerta Legislativa</span>
+          <span>Actualizar alertas</span>
         </button>
       </div>
 
@@ -268,72 +180,6 @@ export default function AlertasView({ followedProys = [], toggleFollowProy }: Al
         {/* Left Column (Alerts Feed and Filters) - 8 cols */}
         <div className="lg:col-span-8 flex flex-col gap-4">
           
-          {/* Simulation Form overlay/card */}
-          <AnimatePresence>
-            {showSimulateForm && (
-              <motion.form 
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: "auto" }}
-                exit={{ opacity: 0, height: 0 }}
-                onSubmit={handleSimulateAlert}
-                className="bg-slate-50 border border-slate-200 p-5 rounded-xl flex flex-col gap-3.5 mb-2 overflow-hidden shadow-sm"
-                id="simulate-alert-form"
-              >
-                <h3 className="text-xs font-bold text-slate-900 uppercase tracking-wider h-4">Formulario de Alerta Simulado</h3>
-                
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs leading-none">
-                  <div className="flex flex-col gap-1">
-                    <label className="font-bold text-slate-500 mb-0.5">Título de Alerta *</label>
-                    <input 
-                      type="text" 
-                      placeholder="Ej. Ingreso de indicación clave" 
-                      value={newAlertTitle}
-                      onChange={(e) => setNewAlertTitle(e.target.value)}
-                      className="bg-white border border-slate-200 rounded-lg p-2 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs font-semibold"
-                      required
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1">
-                    <label className="font-bold text-slate-500 mb-0.5">ID Boletín Legislativo (Ej. 16.621-13) *</label>
-                    <input 
-                      type="text" 
-                      placeholder="Ej. 16.621-13" 
-                      value={newAlertBoletin}
-                      onChange={(e) => setNewAlertBoletin(e.target.value)}
-                      className="bg-white border border-slate-200 rounded-lg p-2 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs font-semibold"
-                      required
-                    />
-                  </div>
-                  <div className="flex flex-col gap-1 md:col-span-2">
-                    <label className="font-bold text-slate-500 mb-0.5">Descripción de la Alerta *</label>
-                    <textarea 
-                      placeholder="Escribe la descripción de la alerta de forma sintética..." 
-                      value={newAlertDesc}
-                      onChange={(e) => setNewAlertDesc(e.target.value)}
-                      className="bg-white border border-slate-200 rounded-lg p-2 focus:ring-1 focus:ring-blue-500 focus:border-blue-500 text-xs font-semibold h-16 resize-none"
-                      required
-                    />
-                  </div>
-                </div>
-
-                <div className="flex gap-2 justify-end mt-1.5 h-8">
-                  <button 
-                    type="button" 
-                    onClick={() => setShowSimulateForm(false)}
-                    className="px-4 border border-slate-200 hover:bg-slate-100 text-slate-600 font-semibold text-[10px] rounded-lg uppercase transition-colors cursor-pointer"
-                  >
-                    Cancelar
-                  </button>
-                  <button 
-                    type="submit" 
-                    className="px-5 bg-blue-600 text-white hover:bg-blue-700 font-semibold text-[10px] rounded-lg uppercase tracking-wide transition-colors cursor-pointer"
-                  >
-                    Disparar Alerta
-                  </button>
-                </div>
-              </motion.form>
-            )}
-          </AnimatePresence>
 
           {/* Alertas de Proyectos Publicados para Eliminar Seguimiento */}
           {publishedFollowedProys.map((proy) => (
@@ -428,7 +274,7 @@ export default function AlertasView({ followedProys = [], toggleFollowProy }: Al
               </div>
             ) : filteredAlerts.length === 0 ? (
               <div className="bg-white py-12 text-center text-sm text-slate-400 border border-slate-200 rounded-xl font-semibold">
-                No hay alertas de esta categoría activas en tu panel.
+                {followedProys.length === 0 ? "Aún no sigues proyectos. Usa la estrella en un proyecto para recibir sus alertas reales (citaciones, sesiones, informes y cambios de estado)." : "No hay alertas de esta categoría en los últimos 30 días ni citaciones próximas para los proyectos que sigues."}
               </div>
             ) : (
               filteredAlerts.map((alerta) => (
