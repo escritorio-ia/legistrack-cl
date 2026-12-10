@@ -912,7 +912,7 @@ export default function ProyectoDetailView({
             Boletín {proyecto.id}
           </span>
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight leading-snug mt-1" id="project-title-heading">
-            {proyecto.titulo}
+            {/^Bolet[ií]n N°/i.test(proyecto.titulo || "") ? "Título no informado" : proyecto.titulo}
           </h1>
           {(() => {
             // En Chile el número de boletín es único; el sufijo indica la comisión. Si se llegó con un sufijo que no es
@@ -1042,7 +1042,7 @@ export default function ProyectoDetailView({
       )}
 
       {/* Metrics Cards Row - 6 grids */}
-      <div className="grid grid-cols-2 md:grid-cols-6 gap-3" id="project-metrics-grid">
+      <div className="hidden" id="project-metrics-grid">
         {/* Metric 1 */}
         <div className="bg-white rounded-xl border border-slate-200 p-4 font-sans text-center flex flex-col justify-center items-center gap-1.5 shadow-sm">
           <p className="text-[9px] uppercase font-bold tracking-wider text-slate-400 font-mono">ESTADO ACTUAL</p>
@@ -1145,92 +1145,32 @@ export default function ProyectoDetailView({
         <div className="lg:col-span-12 flex flex-col gap-4">
           
           {/* Tab Navigation header */}
-          <div className="border-b border-slate-200 flex flex-wrap gap-2 text-xs font-semibold" id="project-tabs-navigation">
-            <button
-              onClick={() => setActiveTab("resumen")}
-              className={`pb-2.5 px-3 border-b-2 transition-colors cursor-pointer ${
-                activeTab === "resumen" ? "border-blue-600 text-blue-600 font-bold" : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              Historial
-            </button>
-            <button
-              onClick={() => setActiveTab("tramitacion")}
-              className={`pb-2.5 px-3 border-b-2 transition-colors cursor-pointer ${
-                activeTab === "tramitacion" ? "border-blue-600 text-blue-600 font-bold" : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              Tramitación
-            </button>
-            <button
-              onClick={() => setActiveTab("comisiones")}
-              className={`pb-2.5 px-3 border-b-2 transition-colors cursor-pointer ${
-                activeTab === "comisiones" ? "border-blue-600 text-blue-600 font-bold" : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              Comisiones
-            </button>
-            <button
-              onClick={() => setActiveTab("documentos")}
-              className={`pb-2.5 px-3 border-b-2 transition-colors cursor-pointer ${
-                activeTab === "documentos" ? "border-blue-600 text-blue-600 font-bold" : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              Documentos
-            </button>
-            <button
-              onClick={() => setActiveTab("votaciones")}
-              className={`pb-2.5 px-3 border-b-2 transition-colors cursor-pointer ${
-                activeTab === "votaciones" ? "border-blue-600 text-blue-600 font-bold" : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              Votaciones {proyecto.votaciones.length > 0 && `(${proyecto.votaciones.length})`}
-            </button>
-            <button
-              onClick={() => setActiveTab("comparado")}
-              className={`pb-2.5 px-3 border-b-2 transition-colors cursor-pointer ${
-                activeTab === "comparado" ? "border-blue-600 text-blue-600 font-bold" : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              Comparado
-            </button>
-            <button
-              onClick={() => setActiveTab("indicaciones")}
-              className={`pb-2.5 px-3 border-b-2 transition-colors cursor-pointer ${
-                activeTab === "indicaciones" ? "border-blue-600 text-blue-600 font-bold" : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              Indicaciones
-            </button>
-            <button
-              onClick={() => setActiveTab("relacionados")}
-              className={`pb-2.5 px-3 border-b-2 transition-colors cursor-pointer ${
-                activeTab === "relacionados" ? "border-blue-600 text-blue-600 font-bold" : "border-transparent text-slate-500 hover:text-slate-800"
-              }`}
-            >
-              Relacionados
-            </button>
-
-            <button
-              onClick={() => setActiveTab("informes-bcn")}
-              className={`pb-2.5 px-3 border-b-2 transition-all cursor-pointer flex items-center gap-1 group/btn ${
-                activeTab === "informes-bcn" 
-                  ? "border-[#003366] text-[#003366] font-bold" 
-                  : "border-transparent text-slate-500 hover:text-[#003366]"
-              }`}
-              id="tab-btn-informes-bcn"
-            >
-              <Award className={`w-3.5 h-3.5 transition-colors ${activeTab === "informes-bcn" ? "text-amber-500" : "text-slate-400 group-hover/btn:text-amber-500"}`} />
-              <span>Informe financiero</span>
-              {informesFin?.informes && informesFin.informes.length > 0 ? (
-                <span className="text-[9px] font-extrabold bg-emerald-50 text-emerald-700 border border-emerald-200 px-1.5 py-0.2 rounded-full scale-90" title="Tiene informe financiero de la DIPRES">
-                  IF {informesFin.informes.length}
-                </span>
-              ) : (
-                <span className="text-[9px] font-extrabold bg-amber-50 text-amber-600 border border-amber-200 px-1.5 py-0.2 rounded-full scale-90">OFICIAL</span>
-              )}
-            </button>
-          </div>
+          {(() => {
+            const GRUPOS: { titulo: string; tabs: { id: string; nombre: string }[] }[] = [
+              { titulo: "Historial", tabs: [{ id: "resumen", nombre: "Resumen" }, { id: "tramitacion", nombre: "Tramitación oficial" }, { id: "comisiones", nombre: "Por comisión" }] },
+              { titulo: "Texto y comparado", tabs: [{ id: "comparado", nombre: "Comparado" }, { id: "indicaciones", nombre: "Indicaciones" }] },
+              { titulo: `Votaciones${proyecto.votaciones.length > 0 ? ` (${proyecto.votaciones.length})` : ""}`, tabs: [{ id: "votaciones", nombre: "Votaciones" }] },
+              { titulo: "Documentos", tabs: [{ id: "documentos", nombre: "Expediente" }, { id: "informes-bcn", nombre: `Informe financiero${informesFin?.informes?.length ? ` (${informesFin.informes.length})` : ""}` }] },
+              { titulo: "Relacionados", tabs: [{ id: "relacionados", nombre: "Relacionados" }] },
+            ];
+            const grupo = GRUPOS.find((g) => g.tabs.some((t) => t.id === activeTab)) || GRUPOS[0];
+            return (
+              <div id="project-tabs-navigation">
+                <div className="border-b border-slate-200 flex flex-wrap gap-1 text-sm font-semibold">
+                  {GRUPOS.map((g) => (
+                    <button key={g.titulo} onClick={() => setActiveTab(g.tabs[0].id as any)} className={`pb-2.5 px-3 border-b-2 transition-colors cursor-pointer ${g === grupo ? "border-blue-600 text-blue-700 font-bold" : "border-transparent text-slate-500 hover:text-slate-800"}`}>{g.titulo}</button>
+                  ))}
+                </div>
+                {grupo.tabs.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5 mt-2.5">
+                    {grupo.tabs.map((t) => (
+                      <button key={t.id} onClick={() => setActiveTab(t.id as any)} className={`text-xs font-semibold px-3 py-1.5 rounded-full border cursor-pointer ${activeTab === t.id ? "bg-[#0b3a6e] border-[#0b3a6e] text-white" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"}`}>{t.nombre}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {/* Descripción breve de la pestaña seleccionada */}
           {TAB_DESCRIPCIONES[activeTab as string] && (

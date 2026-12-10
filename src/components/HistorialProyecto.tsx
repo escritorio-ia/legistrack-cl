@@ -196,7 +196,7 @@ export default function HistorialProyecto({ proyecto, ficha, fichaCargando, info
     <article className="bg-white text-[#1d2733] rounded-3xl border border-slate-200 shadow-sm px-5 sm:px-8 py-6" id="historial-proyecto">
       <header className="border-b border-slate-200 pb-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <p className="text-xs font-semibold text-slate-500">Boletín {id}{informado(proyecto.iniciativa) ? ` · ${proyecto.iniciativa}` : ""}{informado(proyecto.camaraOrigen) ? ` · ${/senado/i.test(proyecto.camaraOrigen) ? "Senado" : "Cámara de Diputados"}` : ""}</p>
+          <p className="text-xs font-semibold text-slate-500">{[informado(proyecto.iniciativa) ? proyecto.iniciativa : "", informado(proyecto.camaraOrigen) ? (/senado/i.test(proyecto.camaraOrigen) ? "Origen: Senado" : "Origen: Cámara de Diputados") : ""].filter(Boolean).join(" · ") || "Resumen del proyecto"}</p>
           <div className="flex flex-wrap gap-1.5">
             <button onClick={() => { navigator.clipboard.writeText(texto()).catch(() => {}); setCopiado(true); setTimeout(() => setCopiado(false), 2000); }} className="text-xs font-bold border border-slate-300 rounded-lg px-2.5 py-1.5 flex items-center gap-1 hover:bg-slate-50 cursor-pointer">{copiado ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} Copiar</button>
             <button onClick={() => { const w = window.open("", "_blank"); if (!w) return; const pre = w.document.createElement("pre"); pre.style.cssText = "font:12px/1.5 system-ui;white-space:pre-wrap;margin:24px"; pre.textContent = texto(); w.document.body.appendChild(pre); w.print(); }} className="text-xs font-bold border border-slate-300 rounded-lg px-2.5 py-1.5 flex items-center gap-1 hover:bg-slate-50 cursor-pointer"><Printer className="w-3.5 h-3.5" /> Imprimir</button>
@@ -204,13 +204,16 @@ export default function HistorialProyecto({ proyecto, ficha, fichaCargando, info
             <button onClick={() => cargar(true)} disabled={actualizando} className="text-xs font-bold text-slate-500 hover:text-slate-900 px-1.5 flex items-center gap-1 cursor-pointer disabled:opacity-50" title="Rehacer el historial con los últimos datos">{actualizando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}</button>
           </div>
         </div>
-        <h2 className="text-xl sm:text-2xl font-bold text-[#0b3a6e] leading-tight mt-1.5">{tituloReal || "Título no informado"}</h2>
         <div className="flex flex-wrap gap-1.5 mt-2.5 text-[13px]">
           {enEstudio && <span className="px-2.5 py-0.5 rounded-full bg-[#eef3f9]">En estudio: {sinComision(enEstudio)}</span>}
           {proyecto.fechaIngreso && <span className="px-2.5 py-0.5 rounded-full bg-[#eef3f9]">Ingreso {fmt(fechaISO(proyecto.fechaIngreso) || proyecto.fechaIngreso)}</span>}
           {informado(proyecto.urgencia) && !/sin urgencia/i.test(proyecto.urgencia) ? <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-900">Urgencia {proyecto.urgencia}</span> : <span className="px-2.5 py-0.5 rounded-full border border-dashed border-slate-300 text-slate-500">Urgencia: No informada</span>}
           {!informado(proyecto.etapa) && <span className="px-2.5 py-0.5 rounded-full border border-dashed border-slate-300 text-slate-500">Etapa: No informado</span>}
+          {proyecto.diasTramitacion != null && <span className="px-2.5 py-0.5 rounded-full bg-[#eef3f9]">{proyecto.diasTramitacion} días en trámite</span>}
         </div>
+        {proyecto.iniciativa === "Mensaje" ? <p className="text-xs text-slate-600 mt-2">Autor: Presidente de la República</p> : informado(proyecto.autores) ? (
+          <details className="mt-2 text-xs text-slate-600"><summary className="cursor-pointer font-semibold">Autores ({proyecto.autores.split(",").filter((x: string) => x.trim()).length})</summary><p className="mt-1">{proyecto.autores}</p></details>
+        ) : <p className="text-xs text-slate-500 mt-2">Autores: No informado</p>}
       </header>
 
       {/* En 30 segundos */}
