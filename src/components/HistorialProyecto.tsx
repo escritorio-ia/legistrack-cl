@@ -33,7 +33,7 @@ export default function HistorialProyecto({ proyecto, ficha, fichaCargando, info
   const [actualizando, setActualizando] = useState(false);
   const [abiertas, setAbiertas] = useState<Record<string, boolean>>({});
   const [copiado, setCopiado] = useState(false);
-  const [panel, setPanel] = useState<{ tipo: "persona"; p: Persona } | { tipo: "tema"; c: ComisionHistorial; t: NonNullable<ComisionHistorial["temas"]>[number] } | null>(null);
+  const [panel, setPanel] = useState<{ tipo: "persona"; p: Persona } | { tipo: "votos"; c: ComisionHistorial } | { tipo: "tema"; c: ComisionHistorial; t: NonNullable<ComisionHistorial["temas"]>[number] } | null>(null);
   const id = proyecto.id;
 
   const cargar = (forzar = false) => {
@@ -107,6 +107,51 @@ export default function HistorialProyecto({ proyecto, ficha, fichaCargando, info
     return nodos.sort((a, b) => a.fecha.localeCompare(b.fecha));
   }, [comisiones, h]);
 
+  // --- Vista resumida: comisión actual, fase dentro de ella y votaciones sin repetir ---
+  const sinComision = (n: string) => String(n || "").replace(/^(Comisi[oó]n|Subcomisi[oó]n)\s+(Especial\s+)?(de\s+|del\s+|sobre\s+)?/i, "").replace(/,.*$/, "");
+  const tituloReal = /^Bolet[ií]n N°/i.test(proyecto.titulo || "") ? "" : proyecto.titulo;
+  const normV = (t: string) => String(t || "").toLowerCase().replace(/^puesta en votaci[oó]n\s+(de\s+)?(la\s+|el\s+)?/, "").replace(/[^a-z0-9ñáéíóú ]/g, "").replace(/\s+/g, " ").slice(0, 50);
+  const votosUnicos = (c: ComisionHistorial) => {
+    const m = new Map<string, ComisionHistorial["votaciones"][number]>();
+    for (const v of c.votaciones) { if (/^se (inici|continu|acord)/i.test(v.texto)) continue; const ind = v.texto.match(/indicaci[oó]n\s+n[°º.]?\s*(\d+)/i); const k = `${v.fecha}|${ind ? `ind${ind[1]}` : normV(v.texto)}`; if (!m.has(k)) m.set(k, v); }
+    const lista = Array.from(m.values()).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    return { lista, total: lista.length, aprob: lista.filter((v) => /aprob/i.test(v.resultado)).length, rech: lista.filter((v) => /rechaz/i.test(v.resultado)).length };
+  };
+  const actual = useMemo(() => [...comisiones].filter((c) => c.hasta).sort((a, b) => a.hasta!.localeCompare(b.hasta!)).pop() || null, [comisiones]);
+  const fase = useMemo(() => {
+    if (!actual) return null;
+    const c = actual;
+    const items = [...c.acuerdos.map((a) => ({ t: a.texto, f: a.fecha })), ...c.votaciones.map((v) => ({ t: `${v.texto} ${v.resultado}`, f: v.fecha })), ...c.sesiones.map((x) => ({ t: `${x.estado || ""} ${x.sintesis || ""}`, f: x.fecha }))];
+    const primera = (re: RegExp) => items.filter((x) => re.test(x.t)).map((x) => x.f).sort()[0] || null;
+    const fExp = primera(/se escuch|exposici[oó]n|expuso|audiencia|invitad/i) || c.expositores.flatMap((e) => e.fechas).sort()[0] || (c.presentaciones || []).map((x) => x.fecha).filter(Boolean).sort()[0] || null;
+    const fGen = primera(/(aprob|rechaz|vot)\w*[^.]{0,40}en general|en general[^.]{0,30}(aprob|rechaz)|idea de legislar/i);
+    const fPlazo = plazoIndicaciones && plazoIndicaciones.iso >= (c.desde || "") ? plazoIndicaciones.iso : primera(/plazo[^.]{0,30}indicaciones/i);
+    const fPart = primera(/discusi[oó]n (en )?particular|indicaci[oó]n n|votaci[oó]n (en )?particular/i);
+    const fDesp = c.informeOficial ? (c.informeOficial.fecha || c.hasta) : primera(/despach/i);
+    const fechas = [fExp, fGen, fPlazo, fPart, fDesp];
+    const alcanzado = [!!fExp || c.expositores.length > 0, !!fGen, !!fPlazo, !!fPart, !!fDesp];
+    const idx = Math.max(0, alcanzado.lastIndexOf(true));
+    const despachado = idx === 4;
+    const nombres = [["Exposiciones de expertos e invitados", "Escuchando expertos"], ["Votación en general", "Votación en general"], ["Plazo de indicaciones", "Plazo de indicaciones"], ["Votación de indicaciones", "Votación de indicaciones"], ["Despacho e informe", "Despachado"]];
+    const pasos = nombres.map(([nombre, corto], k) => ({ nombre, corto, fecha: fechas[k] }));
+    let hoyTxt: string;
+    if (despachado) hoyTxt = `la comisión despachó el proyecto${fDesp ? ` (${fmt(fDesp)})` : ""}.`;
+    else if (idx === 3) {
+      const arts = Array.from(new Set(votosUnicos(c).lista.filter((v) => /aprob/i.test(v.resultado)).map((v) => v.texto.match(/art(?:[íi]culos?|\.)\s*(\d+)/i)).filter(Boolean).map((m) => Number(m![1])))).sort((a, b) => a - b);
+      hoyTxt = `votando indicaciones artículo por artículo.${arts.length ? ` Aprobados: ${arts.map((n) => `art. ${n}°`).join(", ")}.` : ""}${c.pendientes[0] ? ` Pendiente: ${c.pendientes[0].replace(/\s*\(bolet[ií]n.*$/i, "")}` : ""}`;
+    } else if (idx === 2) hoyTxt = `corre el plazo para presentar indicaciones${fPlazo ? ` (${fmt(fPlazo)})` : ""}.`;
+    else if (idx === 1) hoyTxt = "votado en general; falta el plazo de indicaciones y la votación en particular.";
+    else hoyTxt = fExp || c.expositores.length ? `escuchando a expertos e invitados (${c.expositores.length} expositor(es) registrados).` : "en estudio; las sesiones registradas aún no permiten saber en qué fase está.";
+    return { pasos, actual: idx, despachado, hoy: hoyTxt };
+  }, [actual, plazoIndicaciones]);
+  const enEstudio = informado(proyecto.comisionActual) ? proyecto.comisionActual : actual && fase && !fase.despachado && proyecto.estado !== "Publicado como Ley" ? actual.nombre : "";
+  const avisoCritico = useMemo(() => {
+    const t = actual?.temas?.find((x) => x.estado !== "resuelto" && x.fechas.length >= 2);
+    if (t) return `${t.tema} sigue ${t.estado === "pendiente" ? "pendiente" : "en debate"} tras ${t.fechas.length} sesiones.`;
+    const d = criticos.find((k) => k.tipo === "Votación dividida");
+    return d ? `${d.texto} (${fmt(d.fecha)})` : "";
+  }, [actual, criticos]);
+
   const texto = () => {
     const L: string[] = [`HISTORIAL DEL PROYECTO · Boletín ${id}`, proyecto.titulo || "", ""];
     L.push("I. IDENTIFICACIÓN", `Origen: ${proyecto.camaraOrigen || "No informado"} · Iniciativa: ${proyecto.iniciativa || "No informada"} · Urgencia: ${proyecto.urgencia || "No informada"}`, `Etapa: ${proyecto.etapa || "No informada"}${proyecto.comisionActual ? ` · En estudio: ${proyecto.comisionActual}` : ""}`);
@@ -149,81 +194,70 @@ export default function HistorialProyecto({ proyecto, ficha, fichaCargando, info
 
   return (
     <article className="bg-white text-[#1d2733] rounded-3xl border border-slate-200 shadow-sm px-5 sm:px-8 py-6" id="historial-proyecto">
-      <header className="flex flex-wrap items-start justify-between gap-3 border-b-[3px] border-[#0b3a6e] pb-3">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-xl bg-[#0b3a6e] text-white flex items-center justify-center"><BookOpenCheck className="w-5 h-5" /></div>
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Historial del proyecto · Boletín {id}</p>
-            <h2 className="font-serif text-lg font-bold text-[#0b3a6e] leading-tight">{proyecto.titulo || "Título no informado"}</h2>
+      <header className="border-b border-slate-200 pb-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs font-semibold text-slate-500">Boletín {id}{informado(proyecto.iniciativa) ? ` · ${proyecto.iniciativa}` : ""}{informado(proyecto.camaraOrigen) ? ` · ${/senado/i.test(proyecto.camaraOrigen) ? "Senado" : "Cámara de Diputados"}` : ""}</p>
+          <div className="flex flex-wrap gap-1.5">
+            <button onClick={() => { navigator.clipboard.writeText(texto()).catch(() => {}); setCopiado(true); setTimeout(() => setCopiado(false), 2000); }} className="text-xs font-bold border border-slate-300 rounded-lg px-2.5 py-1.5 flex items-center gap-1 hover:bg-slate-50 cursor-pointer">{copiado ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} Copiar</button>
+            <button onClick={() => { const w = window.open("", "_blank"); if (!w) return; const pre = w.document.createElement("pre"); pre.style.cssText = "font:12px/1.5 system-ui;white-space:pre-wrap;margin:24px"; pre.textContent = texto(); w.document.body.appendChild(pre); w.print(); }} className="text-xs font-bold border border-slate-300 rounded-lg px-2.5 py-1.5 flex items-center gap-1 hover:bg-slate-50 cursor-pointer"><Printer className="w-3.5 h-3.5" /> Imprimir</button>
+            <button onClick={onExportarMinuta} className="text-xs font-bold bg-[#0b3a6e] text-white rounded-lg px-2.5 py-1.5 hover:bg-[#0a3260] cursor-pointer">Minuta PDF / Word</button>
+            <button onClick={() => cargar(true)} disabled={actualizando} className="text-xs font-bold text-slate-500 hover:text-slate-900 px-1.5 flex items-center gap-1 cursor-pointer disabled:opacity-50" title="Rehacer el historial con los últimos datos">{actualizando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}</button>
           </div>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          <button onClick={() => { navigator.clipboard.writeText(texto()).catch(() => {}); setCopiado(true); setTimeout(() => setCopiado(false), 2000); }} className="text-xs font-bold border border-slate-300 rounded-lg px-2.5 py-1.5 flex items-center gap-1 hover:bg-slate-50 cursor-pointer">{copiado ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />} Copiar</button>
-          <button onClick={() => { const w = window.open("", "_blank"); if (!w) return; const pre = w.document.createElement("pre"); pre.style.cssText = "font:12px/1.5 system-ui;white-space:pre-wrap;margin:24px"; pre.textContent = texto(); w.document.body.appendChild(pre); w.print(); }} className="text-xs font-bold border border-slate-300 rounded-lg px-2.5 py-1.5 flex items-center gap-1 hover:bg-slate-50 cursor-pointer"><Printer className="w-3.5 h-3.5" /> Imprimir</button>
-          <button onClick={onExportarMinuta} className="text-xs font-bold bg-[#0b3a6e] text-white rounded-lg px-2.5 py-1.5 hover:bg-[#0a3260] cursor-pointer">Minuta PDF / Word</button>
-          <button onClick={() => cargar(true)} disabled={actualizando} className="text-xs font-bold text-slate-500 hover:text-slate-900 px-1.5 flex items-center gap-1 cursor-pointer disabled:opacity-50" title="Rehacer el historial con los últimos datos">{actualizando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}</button>
+        <h2 className="text-xl sm:text-2xl font-bold text-[#0b3a6e] leading-tight mt-1.5">{tituloReal || "Título no informado"}</h2>
+        <div className="flex flex-wrap gap-1.5 mt-2.5 text-[13px]">
+          {enEstudio && <span className="px-2.5 py-0.5 rounded-full bg-[#eef3f9]">En estudio: {sinComision(enEstudio)}</span>}
+          {proyecto.fechaIngreso && <span className="px-2.5 py-0.5 rounded-full bg-[#eef3f9]">Ingreso {fmt(fechaISO(proyecto.fechaIngreso) || proyecto.fechaIngreso)}</span>}
+          {informado(proyecto.urgencia) && !/sin urgencia/i.test(proyecto.urgencia) ? <span className="px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-900">Urgencia {proyecto.urgencia}</span> : <span className="px-2.5 py-0.5 rounded-full border border-dashed border-slate-300 text-slate-500">Urgencia: No informada</span>}
+          {!informado(proyecto.etapa) && <span className="px-2.5 py-0.5 rounded-full border border-dashed border-slate-300 text-slate-500">Etapa: No informado</span>}
         </div>
       </header>
 
       {/* En 30 segundos */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 mt-4">
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">¿Dónde está?</p><p className="text-[13px] font-semibold mt-0.5">{proyecto.etapa || "Etapa no informada"}</p>{informado(proyecto.comisionActual) && proyecto.estado !== "Publicado como Ley" && <p className="text-xs text-slate-600">En estudio: {proyecto.comisionActual}</p>}{informado(proyecto.subetapa) && <p className="text-xs text-slate-600">{proyecto.subetapa}</p>}</div>
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">¿Qué se ha decidido?</p>{ultimaDecision ? <><p className="text-[13px] font-semibold mt-0.5 line-clamp-2">{ultimaDecision.texto}{ultimaDecision.resultado ? `: ${ultimaDecision.resultado}` : ""}</p><p className="text-xs text-slate-600">{ultimaDecision.lugar} · {fmt(ultimaDecision.fecha)}</p></> : <p className="text-[13px] text-slate-500 mt-0.5">Sin votaciones ni acuerdos registrados.</p>}</div>
-        <div className="rounded-xl border border-slate-200 bg-slate-50 p-3"><p className="text-[10px] font-bold uppercase tracking-wider text-slate-500">¿Qué viene?</p>{proximas[0] ? <><p className="text-[13px] font-semibold mt-0.5">{proximas[0].lugar}</p><p className="text-xs text-slate-600">Citada para el {fmt(proximas[0].fecha)}</p></>
-          : /aprobaci[oó]n presidencial|observaciones|promulgaci|tribunal constitucional|publicad/i.test(`${proyecto.etapa} ${proyecto.subetapa || ""}`)
-            ? <><p className="text-[13px] font-semibold mt-0.5">Fuera de comisiones</p><p className="text-xs text-slate-600">{[proyecto.etapa, proyecto.subetapa].filter(informado).join(" · ")}</p></>
-            : <p className="text-[13px] text-slate-500 mt-0.5">Sin citación próxima registrada.</p>}{proyecto.urgencia && !/no informada|sin urgencia/i.test(proyecto.urgencia) && <p className="text-xs text-amber-800 font-semibold">Urgencia: {proyecto.urgencia}</p>}</div>
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 mt-4">
+        <div className="rounded-xl border border-slate-200 p-3"><p className="text-xs text-slate-500">¿Dónde está?</p>
+          <p className="text-[15px] font-bold mt-0.5 leading-snug">{informado(proyecto.etapa) ? proyecto.etapa : actual && fase ? `${fase.pasos[fase.actual].corto} en ${sinComision(actual.nombre)}` : "No informado"}</p>
+          {informado(proyecto.etapa) && enEstudio ? <p className="text-xs text-slate-600">{sinComision(enEstudio)}</p> : informado(proyecto.subetapa) ? <p className="text-xs text-slate-600">{proyecto.subetapa}</p> : null}</div>
+        <div className="rounded-xl border border-slate-200 p-3"><p className="text-xs text-slate-500">Última decisión</p>
+          {ultimaDecision ? <><p className="text-[15px] font-bold mt-0.5 leading-snug line-clamp-2">{ultimaDecision.texto}{ultimaDecision.resultado && ultimaDecision.resultado !== "Acuerdo" ? `: ${ultimaDecision.resultado}` : ""}</p><p className="text-xs text-slate-600">{fmt(ultimaDecision.fecha)}</p></> : <p className="text-[15px] text-slate-500 mt-0.5">Sin votaciones registradas</p>}</div>
+        <div className="rounded-xl border border-slate-200 p-3"><p className="text-xs text-slate-500">¿Qué viene?</p>
+          {proximas[0] ? <><p className="text-[15px] font-bold mt-0.5 leading-snug">Citado en {sinComision(proximas[0].lugar)}</p><p className="text-xs text-slate-600">{fmt(proximas[0].fecha)}</p></>
+            : actual?.pendientes?.[0] ? <><p className="text-[15px] font-bold mt-0.5 leading-snug line-clamp-2">{actual.pendientes[0].replace(/\s*\(bolet[ií]n.*$/i, "")}</p><p className="text-xs text-slate-600">Sin citación próxima registrada</p></>
+            : <p className="text-[15px] text-slate-500 mt-0.5">Sin citación próxima registrada</p>}</div>
       </div>
-
-      {/* Recorrido */}
-      {recorrido.length > 0 && (
-        <div className="mt-4 flex flex-wrap items-center gap-1.5 text-[11px]">
-          <span className="font-bold uppercase tracking-wider text-slate-500 mr-1">Recorrido:</span>
-          {recorrido.map((n, i) => (
-            <React.Fragment key={n.clave}>
-              <span className={`px-2 py-0.5 rounded-md border font-semibold ${n.tipo === "sala" ? "bg-amber-50 border-amber-200 text-amber-900" : "bg-white border-slate-300 text-slate-800"}`}>{n.texto}</span>
-              {i < recorrido.length - 1 && <span className="text-slate-400">›</span>}
-            </React.Fragment>
-          ))}
-        </div>
+      {avisoCritico && (
+        <div className="mt-2.5 flex gap-2 items-start text-[13px] bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"><AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" /><span><b>Punto crítico:</b> {avisoCritico}</span></div>
       )}
 
-      <Sec n="I." t="Identificación" tab="tramitacion">
-        <table className="w-full"><tbody>
-          <Fila k="Boletín" v={id} />
-          <Fila k="Origen e iniciativa" v={`${proyecto.iniciativa || "No informada"} · ${proyecto.camaraOrigen || "No informado"}`} />
-          <Fila k="Autores" v={proyecto.autores} />
-          <Fila k="Ingreso" v={`${proyecto.fechaIngreso || "No informado"}${proyecto.diasTramitacion != null ? ` · ${proyecto.diasTramitacion} días en trámite` : ""}`} />
-          <Fila k="Urgencia" v={proyecto.urgencia} />
-          <Fila k="Etapa actual" v={[proyecto.etapa, proyecto.subetapa].filter(Boolean).join(" · ")} />
-        </tbody></table>
-      </Sec>
+      {/* Fase dentro de la comisión actual */}
+      {actual && fase && (
+        <section className="mt-5">
+          <h3 className="text-[15px] font-bold text-slate-800 mb-3">¿En qué fase está en {sinComision(actual.nombre)}?</h3>
+          <ol className="grid grid-cols-1 sm:grid-cols-5 gap-0 sm:gap-1">
+            {fase.pasos.map((f, k) => {
+              const hecho = k < fase.actual || (k === fase.actual && fase.despachado);
+              const act = k === fase.actual && !fase.despachado;
+              return (
+                <li key={k} className="relative flex sm:block items-start gap-3 sm:gap-0 sm:pt-8 pb-3 sm:pb-0 sm:text-center">
+                  <span className={`hidden sm:block absolute top-[10px] h-1 ${k === 0 ? "left-1/2" : "left-0"} ${k === fase.pasos.length - 1 ? "right-1/2" : "right-0"} ${hecho ? "bg-emerald-600" : "bg-slate-200"}`} />
+                  <span className={`relative z-10 sm:absolute sm:top-0.5 sm:left-1/2 sm:-translate-x-1/2 w-5 h-5 shrink-0 rounded-full border-[3px] ${hecho ? "bg-emerald-600 border-emerald-600" : act ? "bg-white border-[#0b3a6e] ring-4 ring-blue-100" : "bg-white border-slate-300"}`} />
+                  <span className={`text-[13px] leading-tight ${act ? "font-bold text-slate-900" : "text-slate-500"}`}>{f.nombre}<span className="block text-xs font-normal text-slate-500">{f.fecha ? (act ? `desde ${fmt(f.fecha)}` : fmt(f.fecha)) : hecho ? "fecha no informada" : act ? "en curso" : ""}</span></span>
+                </li>
+              );
+            })}
+          </ol>
+          <p className="mt-3 text-sm bg-[#eef3f9] rounded-lg px-3 py-2"><b>Hoy:</b> {fase.hoy}</p>
+          <p className="text-[11px] text-slate-500 mt-1">Fase deducida de las actas, el registro oficial y las votaciones de las sesiones; no es un dato oficial de tramitación.</p>
+        </section>
+      )}
 
-      <Sec n="II." t="Motivo de ingreso">
-        {fichaCargando && !ficha ? <p className="text-xs text-slate-400 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Leyendo el mensaje o moción…</p> : (
-          <ul className="space-y-1.5 text-[13px]">
-            <li><b>Qué propone:</b> {ficha?.fuente === "texto" ? limpiar(ficha?.objeto) : (h?.objetivoOficial || limpiar(ficha?.objeto) || proyecto.titulo || "No informado")}</li>
-            {informado(limpiar(ficha?.mecanismos)) && <li><b>A quiénes impacta:</b> {limpiar(ficha.mecanismos)}</li>}
-            {informado(limpiar(ficha?.fiscalizacion)) && <li><b>Fiscalización e impacto:</b> {limpiar(ficha.fiscalizacion)}</li>}
-          </ul>
-        )}
-        <p className="text-[10.5px] text-slate-500 mt-1">{ficha?.fuente === "texto" ? "Síntesis con IA del texto oficial del mensaje o moción." : h?.objetivoOficial ? "Objetivo del proyecto según el informe oficial de la comisión (no se pudo leer el mensaje o moción)." : "Sin texto oficial disponible: se muestra el título."}</p>
-      </Sec>
-
-      <Sec n="III." t="Antecedentes" tab="documentos">
-        <table className="w-full"><tbody>
-          <Fila k="Informe financiero" v={informesFin?.informes?.length ? <span>{informesFin.informes.length} informe(s) de la DIPRES{consolidadoIF?.resumen ? ` · ${String(consolidadoIF.resumen).split(/\n/)[0].slice(0, 260)}…` : ""} <button onClick={() => onVerTab("informes-bcn")} className="text-blue-700 font-bold hover:underline cursor-pointer">ver</button></span> : informesFin === null ? "Consultando…" : "La DIPRES no registra informes para este boletín."} />
-          <Fila k="Documentos del expediente" v={`${(proyecto.documentos || []).length} documento(s): mensaje o moción, informes de comisión y oficios`} />
-          <Fila k="Asesorías BCN" v={<a href="https://www.bcn.cl/asesoriasparlamentarias" target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">Buscar por boletín en bcn.cl</a>} />
-        </tbody></table>
-      </Sec>
-
-      <Sec n="IV." t="Evolución por comisión" tab="comisiones">
+      <Sec n="" t="Comisiones" tab="comisiones">
         {!h ? <p className="text-xs text-slate-400 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Armando el historial por comisión (la primera vez puede tardar 1 a 2 minutos)…</p>
           : comisiones.length === 0 ? <p className="text-[13px] text-slate-500">No informado: no hay sesiones de comisión registradas para este boletín.</p> : (
           <div className="space-y-3">
             {comisiones.map((c, i) => {
-              const abierta = abiertas[c.clave] ?? (i === comisiones.length - 1 || comisiones.length <= 2);
+              const abierta = abiertas[c.clave] ?? false;
+              const vu = votosUnicos(c);
               const est = c.estadistica;
               const cats = Object.entries(est.minutosPorCategoria).filter(([, v]) => v > 0);
               const totalCat = cats.reduce((s, [, v]) => s + v, 0);
@@ -231,16 +265,42 @@ export default function HistorialProyecto({ proyecto, ficha, fichaCargando, info
               return (
                 <React.Fragment key={c.clave}>
                   <div className="border border-slate-200 rounded-2xl">
-                    <button onClick={() => setAbiertas({ ...abiertas, [c.clave]: !abierta })} className="w-full text-left px-4 py-3 flex flex-wrap items-center gap-x-3 gap-y-1 cursor-pointer hover:bg-slate-50 rounded-2xl">
-                      {abierta ? <ChevronDown className="w-4 h-4 text-slate-500" /> : <ChevronRight className="w-4 h-4 text-slate-500" />}
-                      <span className="font-bold text-[14px] text-[#0b3a6e]">{c.nombre}</span>
-                      <span className="text-xs text-slate-500">{fmt(c.desde)} a {fmt(c.hasta)}{est.diasEnComision ? ` · ${est.diasEnComision} días` : ""}</span>
-                      <span className="ml-auto flex flex-wrap gap-1.5 text-[10px] font-bold">
-                        <span className="px-1.5 py-0.5 rounded border bg-slate-50 border-slate-200 text-slate-700">{est.sesionesConInforme} de {Math.max(est.sesionesCitadas, est.sesionesConInforme)} sesiones con informe</span>
-                        <span className={`px-1.5 py-0.5 rounded border ${c.informeOficial ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-amber-50 border-amber-200 text-amber-800"}`}>{c.informeOficial ? "Informe oficial publicado" : "Sin informe oficial aún"}</span>
-                        {(c.actas || []).length > 0 && <span className="px-1.5 py-0.5 rounded border bg-sky-50 border-sky-200 text-sky-800">{c.actas!.length} acta(s) oficial(es)</span>}
-                      </span>
-                    </button>
+                    <div className="px-4 py-3.5">
+                      <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                        <span className="font-bold text-[15px] text-[#0b3a6e]">{c.nombre}</span>
+                        <span className="text-xs text-slate-500">{fmt(c.desde)} a {fmt(c.hasta)}{est.diasEnComision ? ` · ${est.diasEnComision} días` : ""}</span>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5 mt-1 text-[11px] font-semibold">
+                        <span className={`px-1.5 py-0.5 rounded ${c.informeOficial ? "bg-emerald-50 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>{c.informeOficial ? "Informe oficial publicado" : "Sin informe oficial aún"}</span>
+                        {(c.actas || []).length > 0 && <span className="px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-800">{c.actas!.length} acta(s) oficial(es)</span>}
+                      </div>
+                      <div className="grid grid-cols-3 gap-3 mt-3">
+                        <div><p className="text-xs text-slate-500">Sesiones citadas</p><p className="text-2xl font-bold leading-tight">{Math.max(est.sesionesCitadas, est.sesionesConInforme)}</p></div>
+                        <div><p className="text-xs text-slate-500">Transcritas</p><p className="text-2xl font-bold leading-tight">{est.sesionesConInforme}</p><div className="h-1.5 rounded bg-slate-200 mt-1 overflow-hidden"><div className="h-full bg-[#0b3a6e]" style={{ width: `${Math.round((est.sesionesConInforme / Math.max(1, est.sesionesCitadas, est.sesionesConInforme)) * 100)}%` }} /></div></div>
+                        <div><p className="text-xs text-slate-500">Debate registrado</p><p className="text-2xl font-bold leading-tight">{est.minutosDiscusion != null ? `≈ ${est.minutosDiscusion >= 60 ? `${Math.round(est.minutosDiscusion / 60)} h` : `${est.minutosDiscusion} min`}` : "—"}</p></div>
+                      </div>
+                      {(c.temas || []).length > 0 && (
+                        <div className="mt-3">
+                          <p className="text-xs text-slate-500 mb-1">Temas</p>
+                          <div className="flex flex-wrap gap-1.5">{c.temas!.map((t, k) => (
+                            <button key={k} type="button" onClick={() => setPanel({ tipo: "tema", c, t })} className="text-[13px] px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-50 inline-flex items-center gap-1.5 cursor-pointer" title={t.detalle}>
+                              <span className={`w-2 h-2 rounded-full ${t.estado === "resuelto" ? "bg-emerald-600" : t.estado === "pendiente" ? "bg-amber-500" : "bg-blue-600"}`} />{t.tema.length > 42 ? `${t.tema.slice(0, 40)}…` : t.tema}
+                            </button>))}
+                          </div>
+                        </div>
+                      )}
+                      {vu.total > 0 && (
+                        <div className="flex flex-wrap items-center gap-3 mt-3 text-[13px]">
+                          <b>{vu.total} votaciones</b>
+                          <div className="flex h-2.5 rounded-full overflow-hidden flex-1 min-w-[120px] bg-slate-200">
+                            <div className="bg-emerald-600" style={{ width: `${(vu.aprob / vu.total) * 100}%` }} /><div className="bg-red-600" style={{ width: `${(vu.rech / vu.total) * 100}%` }} />
+                          </div>
+                          <span><b className="text-emerald-700">{vu.aprob}</b> aprob. · <b className="text-red-700">{vu.rech}</b> rech.</span>
+                          <button type="button" onClick={() => setPanel({ tipo: "votos", c })} className="font-bold text-blue-700 hover:underline cursor-pointer">Ver votaciones ›</button>
+                        </div>
+                      )}
+                      <button onClick={() => setAbiertas({ ...abiertas, [c.clave]: !abierta })} className="mt-3 text-[13px] font-bold text-blue-700 hover:underline cursor-pointer inline-flex items-center gap-1">{abierta ? <ChevronDown className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}{abierta ? "Ocultar detalle" : "Ver detalle: quién habló, acuerdos, actas y estadísticas"}</button>
+                    </div>
                     {abierta && (
                       <div className="px-4 pb-4 space-y-3 text-[13px]">
                         {c.cierre && (
@@ -336,6 +396,38 @@ export default function HistorialProyecto({ proyecto, ficha, fichaCargando, info
         )}
       </Sec>
 
+      <details className="mt-6 group">
+        <summary className="cursor-pointer text-sm font-bold text-[#0b3a6e] select-none">Ficha completa: identificación, motivo, antecedentes, estado y puntos críticos</summary>
+      <Sec n="I." t="Identificación" tab="tramitacion">
+        <table className="w-full"><tbody>
+          <Fila k="Boletín" v={id} />
+          <Fila k="Origen e iniciativa" v={`${proyecto.iniciativa || "No informada"} · ${proyecto.camaraOrigen || "No informado"}`} />
+          <Fila k="Autores" v={proyecto.autores} />
+          <Fila k="Ingreso" v={`${proyecto.fechaIngreso || "No informado"}${proyecto.diasTramitacion != null ? ` · ${proyecto.diasTramitacion} días en trámite` : ""}`} />
+          <Fila k="Urgencia" v={proyecto.urgencia} />
+          <Fila k="Etapa actual" v={[proyecto.etapa, proyecto.subetapa].filter(Boolean).join(" · ")} />
+        </tbody></table>
+      </Sec>
+
+      <Sec n="II." t="Motivo de ingreso">
+        {fichaCargando && !ficha ? <p className="text-xs text-slate-400 flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Leyendo el mensaje o moción…</p> : (
+          <ul className="space-y-1.5 text-[13px]">
+            <li><b>Qué propone:</b> {ficha?.fuente === "texto" ? limpiar(ficha?.objeto) : (h?.objetivoOficial || limpiar(ficha?.objeto) || proyecto.titulo || "No informado")}</li>
+            {informado(limpiar(ficha?.mecanismos)) && <li><b>A quiénes impacta:</b> {limpiar(ficha.mecanismos)}</li>}
+            {informado(limpiar(ficha?.fiscalizacion)) && <li><b>Fiscalización e impacto:</b> {limpiar(ficha.fiscalizacion)}</li>}
+          </ul>
+        )}
+        <p className="text-[10.5px] text-slate-500 mt-1">{ficha?.fuente === "texto" ? "Síntesis con IA del texto oficial del mensaje o moción." : h?.objetivoOficial ? "Objetivo del proyecto según el informe oficial de la comisión (no se pudo leer el mensaje o moción)." : "Sin texto oficial disponible: se muestra el título."}</p>
+      </Sec>
+
+      <Sec n="III." t="Antecedentes" tab="documentos">
+        <table className="w-full"><tbody>
+          <Fila k="Informe financiero" v={informesFin?.informes?.length ? <span>{informesFin.informes.length} informe(s) de la DIPRES{consolidadoIF?.resumen ? ` · ${String(consolidadoIF.resumen).split(/\n/)[0].slice(0, 260)}…` : ""} <button onClick={() => onVerTab("informes-bcn")} className="text-blue-700 font-bold hover:underline cursor-pointer">ver</button></span> : informesFin === null ? "Consultando…" : "La DIPRES no registra informes para este boletín."} />
+          <Fila k="Documentos del expediente" v={`${(proyecto.documentos || []).length} documento(s): mensaje o moción, informes de comisión y oficios`} />
+          <Fila k="Asesorías BCN" v={<a href="https://www.bcn.cl/asesoriasparlamentarias" target="_blank" rel="noopener noreferrer" className="text-blue-700 underline">Buscar por boletín en bcn.cl</a>} />
+        </tbody></table>
+      </Sec>
+
       {(h?.hilo || []).length > 0 && (
         <Sec n="" t="Hilo de temas entre comisiones">
           <ul className="space-y-1.5 text-[13px]">{h!.hilo!.map((t, k) => <li key={k}><b>{t.tema}:</b> {t.pasos.map((p) => `${p.comision.replace(/^Comisi[oó]n\s+(de\s+|del\s+)?/i, "")} (${fmt(p.fecha)}): ${p.estado}`).join(" → ")}</li>)}</ul>
@@ -360,12 +452,25 @@ export default function HistorialProyecto({ proyecto, ficha, fichaCargando, info
         )}
       </Sec>
 
+      </details>
+
       {panel && (
         <div className="fixed inset-0 z-50 flex justify-end" onClick={() => setPanel(null)}>
           <div className="absolute inset-0 bg-slate-900/30" />
           <aside className="relative w-full max-w-md h-full bg-white shadow-2xl overflow-y-auto p-5 text-[13px]" onClick={(e) => e.stopPropagation()}>
             <button onClick={() => setPanel(null)} className="absolute top-3 right-3 p-1.5 rounded-lg hover:bg-slate-100 cursor-pointer"><X className="w-4 h-4" /></button>
-            {panel.tipo === "persona" ? (() => {
+            {panel.tipo === "votos" ? (() => {
+              const vu = votosUnicos(panel.c);
+              return (
+                <>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-slate-500">Votaciones · {panel.c.nombre}</p>
+                  <h3 className="font-serif text-lg font-bold text-[#0b3a6e] pr-8">{vu.total} votaciones: {vu.aprob} aprobadas, {vu.rech} rechazadas</h3>
+                  <ul className="mt-3 divide-y divide-slate-100">{vu.lista.map((v, k) => (
+                    <li key={k} className="py-2"><p className="text-[11px] text-slate-500">{fmt(v.fecha)} · {/oficial|acta/i.test(v.fuente) ? <span className="text-emerald-700 font-semibold">Oficial</span> : <span className="text-indigo-700 font-semibold">IA desde la transcripción</span>} <Min v={v.videoId} s={v.segundos} /></p><p>{v.texto}</p><p className={`font-bold ${/aprob/i.test(v.resultado) ? "text-emerald-700" : /rechaz/i.test(v.resultado) ? "text-red-700" : ""}`}>{v.resultado}</p></li>
+                  ))}</ul>
+                </>
+              );
+            })() : panel.tipo === "persona" ? (() => {
               const p = panel.p;
               const porComision = p.intervenciones.reduce((acc: Record<string, typeof p.intervenciones>, i) => { (acc[i.comision || "Sin comisión"] ||= []).push(i); return acc; }, {});
               return (

@@ -9759,9 +9759,6 @@ function findPreloadedProyecto(id) {
     if (cleanP === cleanTarget || pNumbersOnly === targetNumbersOnly) {
       return p;
     }
-    if (cleanTarget.length >= 4 && (cleanP.includes(cleanTarget) || cleanTarget.includes(cleanP))) {
-      return p;
-    }
   }
   return null;
 }
@@ -14211,7 +14208,7 @@ async function construirHistorial(boletin, opciones = {}) {
   ]);
   const informesOficiales = (discusion?.informes || []).map((i) => ({ titulo: i.titulo, url: i.url, fecha: i.fecha }));
   const firma2 = [
-    "v6",
+    "v7",
     registro.map((s) => `${s.id}:${s.resultado ? 1 : 0}`).sort().join(","),
     informes.map((i) => `${i.videoId}:${i.inf.generado || ""}`).sort().join(","),
     informesOficiales.map((i) => i.url).sort().join(","),
@@ -14223,6 +14220,11 @@ async function construirHistorial(boletin, opciones = {}) {
   if (prev && prev.firma === firma2 && !opciones.forzar) return prev;
   if (opciones.soloGuardado) return prev ? { ...prev, desactualizado: true } : { disponible: false, motivo: "pendiente", boletin: b, comisiones: [], sala: [] };
   const H = hoy();
+  const bNum = b.split("-")[0].replace(/\D/g, "");
+  const deOtroProyecto = (t) => {
+    const nums = Array.from(String(t || "").matchAll(/\b(\d{1,2}\.?\d{3})\s*-\s*\d{2}\b/g)).map((m) => m[1].replace(/\D/g, ""));
+    return nums.length > 0 && !nums.includes(bNum);
+  };
   const comisiones = [];
   const obtener = (nombre, camara) => {
     let c = comisiones.find((x) => mismaComision2(x.nombre, nombre));
@@ -14261,8 +14263,8 @@ async function construirHistorial(boletin, opciones = {}) {
     c.desde = !c.desde || s.fecha < c.desde ? s.fecha : c.desde;
     c.hasta = !c.hasta || s.fecha > c.hasta ? s.fecha : c.hasta;
     const puntos = s.puntos.filter((p) => (p.boletines || []).includes(b));
-    for (const p of puntos) if (p.acuerdos) c.acuerdos.push({ texto: p.acuerdos, fecha: s.fecha, fuente: "Detalle oficial de la sesi\xF3n" });
-    if (s.resultado) c.acuerdos.push({ texto: s.resultado, fecha: s.fecha, fuente: "Resultado oficial de la sesi\xF3n" });
+    for (const p of puntos) if (p.acuerdos && !deOtroProyecto(p.acuerdos)) c.acuerdos.push({ texto: p.acuerdos, fecha: s.fecha, fuente: "Detalle oficial de la sesi\xF3n" });
+    if (s.resultado && s.puntos.length <= 1 && !deOtroProyecto(s.resultado)) c.acuerdos.push({ texto: s.resultado, fecha: s.fecha, fuente: "Resultado oficial de la sesi\xF3n" });
     if (!c.sesiones.some((x) => x.fecha === s.fecha)) c.sesiones.push({ fecha: s.fecha });
   }
   for (const a of actas) {
@@ -14309,12 +14311,12 @@ async function construirHistorial(boletin, opciones = {}) {
           } else c.expositores.push({ orador: it.orador, cargo: it.cargo, institucion: it.institucion, categoria: it.categoria, fechas: [i.fecha], planteo: it.parrafos[0] || "", videoId: i.videoId, segundos: it.segundos });
         }
       }
-      for (const a of p.acuerdos) c.acuerdos.push({ texto: a.texto, fecha: i.fecha, fuente: a.fuente === "oficial" ? "Registro oficial (en el informe de sesi\xF3n)" : "Transcripci\xF3n de la sesi\xF3n", videoId: i.videoId, segundos: a.segundos });
-      for (const v of p.votaciones) c.votaciones.push({ texto: v.texto, resultado: v.resultado, fecha: i.fecha, fuente: v.fuente === "oficial" ? "Registro oficial (en el informe de sesi\xF3n)" : "Transcripci\xF3n de la sesi\xF3n", videoId: i.videoId, segundos: v.segundos });
+      for (const a of p.acuerdos) if (!deOtroProyecto(a.texto)) c.acuerdos.push({ texto: a.texto, fecha: i.fecha, fuente: a.fuente === "oficial" ? "Registro oficial (en el informe de sesi\xF3n)" : "Transcripci\xF3n de la sesi\xF3n", videoId: i.videoId, segundos: a.segundos });
+      for (const v of p.votaciones) if (!deOtroProyecto(v.texto)) c.votaciones.push({ texto: v.texto, resultado: v.resultado, fecha: i.fecha, fuente: v.fuente === "oficial" ? "Registro oficial (en el informe de sesi\xF3n)" : "Transcripci\xF3n de la sesi\xF3n", videoId: i.videoId, segundos: v.segundos });
     }
     if (i.inf.puntos.every((p) => p.boletines.length === 0 || p.boletines.includes(b))) {
-      for (const k of i.inf.compromisos) c.compromisos.push({ texto: k.texto, responsable: k.responsable, fecha: i.fecha, videoId: i.videoId, segundos: k.segundos });
-      for (const t2 of i.inf.pendientes) if (!c.pendientes.includes(t2)) c.pendientes.push(t2);
+      for (const k of i.inf.compromisos) if (!deOtroProyecto(k.texto)) c.compromisos.push({ texto: k.texto, responsable: k.responsable, fecha: i.fecha, videoId: i.videoId, segundos: k.segundos });
+      for (const t2 of i.inf.pendientes) if (!deOtroProyecto(t2) && !c.pendientes.includes(t2)) c.pendientes.push(t2);
     }
     const t = await leerDoc(`analisis_videos_sesion/${i.videoId}__t`).catch(() => null);
     const segmentos = (Array.isArray(t?.partes) ? t.partes : []).filter((p) => p?.disponible).flatMap((p) => p.segmentos || []);
@@ -20718,8 +20720,17 @@ apiRouter.get("/proyecto/:id", async (req, res) => {
   if (!proyecto) {
     proyecto = (await fetchProyectosListadoFromSenado()).map(listadoToProyecto).find((p) => cleanBulletinNumber(p.id) === idClean);
   }
-  if (!proyecto) {
-    proyecto = resolveProyecto(idParam);
+  if (!proyecto || /^Boletín N°/.test(proyecto.titulo || "")) {
+    await asegurarIndiceOficial();
+    const delIndice = resolveProyecto(idParam);
+    if (!proyecto) proyecto = delIndice;
+    else if (!/^Boletín N°/.test(delIndice.titulo || "")) {
+      proyecto = { ...proyecto, titulo: delIndice.titulo, fechaIngreso: proyecto.fechaIngreso || delIndice.fechaIngreso, iniciativa: delIndice.iniciativa || proyecto.iniciativa, camaraOrigen: delIndice.camaraOrigen || proyecto.camaraOrigen };
+    }
+  }
+  if (proyecto) {
+    const sinInfo = (v) => !v || /^sin informaci/i.test(v);
+    proyecto = { ...proyecto, estado: sinInfo(proyecto.estado) ? "No informado" : proyecto.estado, etapa: sinInfo(proyecto.etapa) ? "No informado" : proyecto.etapa, comisionActual: sinInfo(proyecto.comisionActual) ? "No informada" : proyecto.comisionActual };
   }
   res.json(proyecto);
 });

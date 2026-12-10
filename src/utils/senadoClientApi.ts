@@ -209,7 +209,7 @@ export async function fetchLiveSenateProject(query: string): Promise<Proyecto | 
 
   // v2: la versión anterior guardaba fichas sin vencimiento (y con datos supuestos);
   // se cambia la clave para descartarlas y ahora vencen a los 30 minutos.
-  const cacheKey = `senado_live_proy_v3_${digits}`;
+  const cacheKey = `senado_live_proy_v4_${digits}`;
   const cacheTsKey = `${cacheKey}_ts`;
   const cached = localStorage.getItem(cacheKey);
   const cachedTs = Number(localStorage.getItem(cacheTsKey) || 0);
@@ -228,7 +228,7 @@ export async function fetchLiveSenateProject(query: string): Promise<Proyecto | 
 
   // 1. Try local Express backend API
   try {
-    const res = await fetch(`/api/proyecto/${digits}`, { signal: AbortSignal.timeout(3000) });
+    const res = await fetch(`/api/proyecto/${digits}`, { signal: AbortSignal.timeout(9000) });
     if (res.ok) {
       const data = await res.json();
       if (data && data.id && data.titulo && !data.titulo.includes("Asociada al Boletín") && data.estado !== "Sin información") {

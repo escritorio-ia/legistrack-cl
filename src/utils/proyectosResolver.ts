@@ -139,9 +139,6 @@ export function findPreloadedProyecto(id: string): Proyecto | null {
     if (cleanP === cleanTarget || pNumbersOnly === targetNumbersOnly) {
       return p;
     }
-    if (cleanTarget.length >= 4 && (cleanP.includes(cleanTarget) || cleanTarget.includes(cleanP))) {
-      return p;
-    }
   }
   return null;
 }

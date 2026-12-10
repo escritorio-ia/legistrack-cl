@@ -74,7 +74,7 @@ export async function construirHistorial(boletin: string, opciones: { forzar?: b
   ]);
   const informesOficiales: { titulo: string; url: string; fecha?: string }[] = (discusion?.informes || []).map((i: any) => ({ titulo: i.titulo, url: i.url, fecha: i.fecha }));
   const firma = [
-    "v6",
+    "v7",
     registro.map((s) => `${s.id}:${s.resultado ? 1 : 0}`).sort().join(","),
     informes.map((i) => `${i.videoId}:${i.inf.generado || ""}`).sort().join(","),
     informesOficiales.map((i) => i.url).sort().join(","),
@@ -88,6 +88,12 @@ export async function construirHistorial(boletin: string, opciones: { forzar?: b
   if (opciones.soloGuardado) return prev ? { ...prev, desactualizado: true } as any : { disponible: false, motivo: "pendiente", boletin: b, comisiones: [], sala: [] };
 
   const H = hoy();
+  // Un texto que nombra boletines y ninguno es este, es de otro proyecto tratado en la misma sesión.
+  const bNum = b.split("-")[0].replace(/\D/g, "");
+  const deOtroProyecto = (t?: string) => {
+    const nums = Array.from(String(t || "").matchAll(/\b(\d{1,2}\.?\d{3})\s*-\s*\d{2}\b/g)).map((m) => m[1].replace(/\D/g, ""));
+    return nums.length > 0 && !nums.includes(bNum);
+  };
   // --- Comisiones (de los registros oficiales y de los informes de sesión) ---
   const comisiones: ComisionHistorial[] = [];
   const obtener = (nombre: string, camara: string): ComisionHistorial => {
@@ -109,8 +115,9 @@ export async function construirHistorial(boletin: string, opciones: { forzar?: b
     c.desde = !c.desde || s.fecha < c.desde ? s.fecha : c.desde;
     c.hasta = !c.hasta || s.fecha > c.hasta ? s.fecha : c.hasta;
     const puntos = s.puntos.filter((p: any) => (p.boletines || []).includes(b));
-    for (const p of puntos as any[]) if (p.acuerdos) c.acuerdos.push({ texto: p.acuerdos, fecha: s.fecha, fuente: "Detalle oficial de la sesión" });
-    if (s.resultado) c.acuerdos.push({ texto: s.resultado, fecha: s.fecha, fuente: "Resultado oficial de la sesión" });
+    for (const p of puntos as any[]) if (p.acuerdos && !deOtroProyecto(p.acuerdos)) c.acuerdos.push({ texto: p.acuerdos, fecha: s.fecha, fuente: "Detalle oficial de la sesión" });
+    // El resultado de la sesión resume todos sus puntos: solo se atribuye si la sesión trató únicamente este proyecto.
+    if (s.resultado && s.puntos.length <= 1 && !deOtroProyecto(s.resultado)) c.acuerdos.push({ texto: s.resultado, fecha: s.fecha, fuente: "Resultado oficial de la sesión" });
     if (!c.sesiones.some((x) => x.fecha === s.fecha)) c.sesiones.push({ fecha: s.fecha });
   }
 
@@ -156,13 +163,13 @@ export async function construirHistorial(boletin: string, opciones: { forzar?: b
           else c.expositores.push({ orador: it.orador, cargo: it.cargo, institucion: it.institucion, categoria: it.categoria, fechas: [i.fecha], planteo: it.parrafos[0] || "", videoId: i.videoId, segundos: it.segundos });
         }
       }
-      for (const a of p.acuerdos) c.acuerdos.push({ texto: a.texto, fecha: i.fecha, fuente: a.fuente === "oficial" ? "Registro oficial (en el informe de sesión)" : "Transcripción de la sesión", videoId: i.videoId, segundos: a.segundos });
-      for (const v of p.votaciones) c.votaciones.push({ texto: v.texto, resultado: v.resultado, fecha: i.fecha, fuente: v.fuente === "oficial" ? "Registro oficial (en el informe de sesión)" : "Transcripción de la sesión", videoId: i.videoId, segundos: v.segundos });
+      for (const a of p.acuerdos) if (!deOtroProyecto(a.texto)) c.acuerdos.push({ texto: a.texto, fecha: i.fecha, fuente: a.fuente === "oficial" ? "Registro oficial (en el informe de sesión)" : "Transcripción de la sesión", videoId: i.videoId, segundos: a.segundos });
+      for (const v of p.votaciones) if (!deOtroProyecto(v.texto)) c.votaciones.push({ texto: v.texto, resultado: v.resultado, fecha: i.fecha, fuente: v.fuente === "oficial" ? "Registro oficial (en el informe de sesión)" : "Transcripción de la sesión", videoId: i.videoId, segundos: v.segundos });
     }
     // Compromisos y pendientes: solo si la sesión trató únicamente este boletín (si no, no se puede atribuir).
     if (i.inf.puntos.every((p) => p.boletines.length === 0 || p.boletines.includes(b))) {
-      for (const k of i.inf.compromisos) c.compromisos.push({ texto: k.texto, responsable: k.responsable, fecha: i.fecha, videoId: i.videoId, segundos: k.segundos });
-      for (const t of i.inf.pendientes) if (!c.pendientes.includes(t)) c.pendientes.push(t);
+      for (const k of i.inf.compromisos) if (!deOtroProyecto(k.texto)) c.compromisos.push({ texto: k.texto, responsable: k.responsable, fecha: i.fecha, videoId: i.videoId, segundos: k.segundos });
+      for (const t of i.inf.pendientes) if (!deOtroProyecto(t) && !c.pendientes.includes(t)) c.pendientes.push(t);
     }
     // Tiempo: ventana del punto del boletín en el video, desde la primera intervención del punto hasta la primera de otro punto.
     const t = await leerDoc(`analisis_videos_sesion/${i.videoId}__t`).catch(() => null);

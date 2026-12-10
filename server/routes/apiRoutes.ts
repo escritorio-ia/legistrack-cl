@@ -423,8 +423,19 @@ apiRouter.get("/proyecto/:id", async (req: Request, res: Response) => {
     proyecto = (await fetchProyectosListadoFromSenado()).map(listadoToProyecto).find(p => cleanBulletinNumber(p.id) === idClean);
   }
 
-  if (!proyecto) {
-    proyecto = resolveProyecto(idParam);
+  // Sin ficha del Senado: se completa con el listado oficial de la Cámara (título, ingreso,
+  // iniciativa, cámara de origen). Lo que el listado no trae queda "No informado".
+  if (!proyecto || /^Boletín N°/.test(proyecto.titulo || "")) {
+    await asegurarIndiceOficial();
+    const delIndice = resolveProyecto(idParam);
+    if (!proyecto) proyecto = delIndice;
+    else if (!/^Boletín N°/.test(delIndice.titulo || "")) {
+      proyecto = { ...proyecto, titulo: delIndice.titulo, fechaIngreso: proyecto.fechaIngreso || delIndice.fechaIngreso, iniciativa: delIndice.iniciativa || proyecto.iniciativa, camaraOrigen: delIndice.camaraOrigen || proyecto.camaraOrigen };
+    }
+  }
+  if (proyecto) {
+    const sinInfo = (v?: string) => !v || /^sin informaci/i.test(v);
+    proyecto = { ...proyecto, estado: sinInfo(proyecto.estado) ? "No informado" : proyecto.estado, etapa: sinInfo(proyecto.etapa) ? "No informado" : proyecto.etapa, comisionActual: sinInfo(proyecto.comisionActual) ? "No informada" : proyecto.comisionActual };
   }
 
   res.json(proyecto);
