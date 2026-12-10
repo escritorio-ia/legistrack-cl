@@ -13174,6 +13174,7 @@ var init_relacionadosService = __esm({
 // server/services/fichasProyectoService.ts
 var fichasProyectoService_exports = {};
 __export(fichasProyectoService_exports, {
+  actividadReciente: () => actividadReciente,
   boletinNormal: () => boletinNormal,
   boletinesPendientes: () => boletinesPendientes,
   fichaGuardada: () => fichaGuardada,
@@ -13287,7 +13288,31 @@ async function importarFicha(boletin, xml) {
   await guardarIndice(i);
   return { ok: true, cambio };
 }
-var INDICE2, INICIO_PERIODO2, DIAS_VIGENCIA, CAMPOS, camposResumen, cacheResumen;
+async function actividadReciente() {
+  if (cacheActividad && Date.now() - cacheActividad.en < 10 * 60 * 1e3) return cacheActividad.mapa;
+  const d = /* @__PURE__ */ new Date();
+  const hoy2 = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const filas = await consultar({
+    from: [{ collectionId: "registro_sesiones" }],
+    select: { fields: [{ fieldPath: "boletines" }, { fieldPath: "fecha" }] },
+    where: { fieldFilter: { field: { fieldPath: "fecha" }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: INICIO_PERIODO2 } } },
+    limit: 6e3
+  }).catch(() => null);
+  if (!filas) return cacheActividad?.mapa || /* @__PURE__ */ new Map();
+  const mapa = /* @__PURE__ */ new Map();
+  for (const f of filas) {
+    const x = camposAObjeto(f.datos);
+    const fecha = String(x.fecha || "");
+    if (!fecha || fecha > hoy2) continue;
+    for (const b0 of Array.isArray(x.boletines) ? x.boletines : []) {
+      const b = boletinNormal(b0);
+      if (b && fecha > (mapa.get(b) || "")) mapa.set(b, fecha);
+    }
+  }
+  cacheActividad = { en: Date.now(), mapa };
+  return mapa;
+}
+var INDICE2, INICIO_PERIODO2, DIAS_VIGENCIA, CAMPOS, camposResumen, cacheResumen, cacheActividad;
 var init_fichasProyectoService = __esm({
   "server/services/fichasProyectoService.ts"() {
     init_firestoreRest();
@@ -13298,6 +13323,7 @@ var init_fichasProyectoService = __esm({
     CAMPOS = ["titulo", "estado", "etapa", "subetapa", "urgencia", "autores", "comisionActual"];
     camposResumen = (p) => Object.fromEntries(CAMPOS.map((k) => [k, String(p[k] || "")]));
     cacheResumen = null;
+    cacheActividad = null;
   }
 });
 
@@ -20717,7 +20743,7 @@ apiRouter.get("/health", async (req, res) => {
   });
 });
 apiRouter.get("/proyectos", async (req, res) => {
-  const { query, estado, camara, materia, urgencia, origen, solo_vigentes, con_if, page = 1, limit = 10 } = req.query;
+  const { query, estado, camara, materia, urgencia, origen, solo_vigentes, con_if, activos, page = 1, limit = 10 } = req.query;
   await asegurarIndiceOficial();
   const masterProyectos = getAllMasterProyectos();
   const listadoSenado = await fetchProyectosListadoFromSenado();
@@ -20775,6 +20801,19 @@ apiRouter.get("/proyectos", async (req, res) => {
   }
   if (estado && estado !== "Todos") {
     filtered = filtered.filter((p) => p.estado.toLowerCase() === String(estado).toLowerCase());
+  }
+  const diasActivos = Number(activos) || 0;
+  if (diasActivos > 0) {
+    try {
+      const { actividadReciente: actividadReciente2 } = await Promise.resolve().then(() => (init_fichasProyectoService(), fichasProyectoService_exports));
+      const act = await actividadReciente2();
+      const d = new Date(Date.now() - diasActivos * 864e5);
+      const desde = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const ultima2 = (p) => act.get(String(p.id || "").replace(/\./g, "")) || "";
+      filtered = filtered.filter((p) => ultima2(p) >= desde).map((p) => ({ ...p, ultimaSesion: ultima2(p) })).sort((a, b) => b.ultimaSesion.localeCompare(a.ultimaSesion));
+    } catch {
+      filtered = [];
+    }
   }
   if (camara && camara !== "Todas") {
     filtered = filtered.filter((p) => p.camaraOrigen.toLowerCase() === String(camara).toLowerCase());
@@ -20950,6 +20989,16 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
     res.json({ ok: true, proyectos: filas.length, eventos });
   } catch (err) {
     res.status(500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+apiRouter.get("/proyectos/actividad", async (req, res) => {
+  try {
+    const { actividadReciente: actividadReciente2, boletinNormal: boletinNormal2 } = await Promise.resolve().then(() => (init_fichasProyectoService(), fichasProyectoService_exports));
+    const act = await actividadReciente2();
+    const lista3 = String(req.query.boletines || "").split(",").map(boletinNormal2).filter(Boolean).slice(0, 100);
+    res.json(Object.fromEntries(lista3.map((b) => [b, act.get(b) || null])));
+  } catch (err) {
+    res.status(500).json({ error: err?.message || String(err) });
   }
 });
 apiRouter.get("/proyectos/fichas/pendientes", async (req, res) => {

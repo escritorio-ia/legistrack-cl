@@ -4,6 +4,7 @@
  */
 
 import React, { useState, useEffect } from "react";
+import MisProyectos from "../components/MisProyectos";
 import { motion } from "motion/react";
 import { 
   Search, 
@@ -253,6 +254,7 @@ export default function ProyectosView({
   const [urgenciaFilter, setUrgenciaFilter] = useState("Todas");
   const [origenFilter, setOrigenFilter] = useState("Todos");
   const [soloVigentes, setSoloVigentes] = useState(true);
+  const [soloActivos, setSoloActivos] = useState(false);
   // Informes financieros (DIPRES) por boletín y filtro "solo con informe financiero".
   const [ifPorBoletin, setIfPorBoletin] = useState<Record<string, { numero: string; estado: string; materia: string; pdf: string }[]> | null>(null);
   const [soloConIF, setSoloConIF] = useState(false);
@@ -354,6 +356,7 @@ export default function ProyectosView({
     if (urgenciaFilter !== "Todas") url += `&urgencia=${encodeURIComponent(urgenciaFilter)}`;
     if (origenFilter !== "Todos") url += `&origen=${encodeURIComponent(origenFilter)}`;
     if (soloConIF) url += `&con_if=true`;
+    if (soloActivos) url += `&activos=30`;
 
     // Si cambian los filtros antes de que llegue la respuesta, esa respuesta atrasada se descarta.
     let vigente = true;
@@ -364,7 +367,7 @@ export default function ProyectosView({
         if (!vigente) return;
         setErrorServidor(false);
         const resultadosList = data.resultados || (Array.isArray(data) ? data : []);
-        if (resultadosList && resultadosList.length > 0) {
+        if (resultadosList) {
           setProyectos(resultadosList);
           setTotalResultados(data.total || resultadosList.length);
           setTotalPages(data.totalPages || Math.ceil(resultadosList.length / limit) || 1);
@@ -380,9 +383,9 @@ export default function ProyectosView({
       })
       .finally(() => { if (vigente) setActualizando(false); });
     return () => { vigente = false; };
-  }, [searchExecution, searchFilter, estadoFilter, camaraFilter, materiaFilter, urgenciaFilter, origenFilter, soloVigentes, page, limit, soloConIF, ifPorBoletin]);
+  }, [searchExecution, searchFilter, estadoFilter, camaraFilter, materiaFilter, urgenciaFilter, origenFilter, soloVigentes, page, limit, soloConIF, ifPorBoletin, soloActivos]);
 
-  const filtrosActivos = [estadoFilter !== "Todos", camaraFilter !== "Todas", materiaFilter !== "Todas", urgenciaFilter !== "Todas", origenFilter !== "Todos", !soloVigentes, soloConIF, !!(searchFilter || "").trim()].filter(Boolean).length;
+  const filtrosActivos = [estadoFilter !== "Todos", camaraFilter !== "Todas", materiaFilter !== "Todas", urgenciaFilter !== "Todas", origenFilter !== "Todos", !soloVigentes, soloConIF, soloActivos, !!(searchFilter || "").trim()].filter(Boolean).length;
 
   const handleExportCSV = () => {
     if (proyectos.length === 0) return;
@@ -509,6 +512,7 @@ export default function ProyectosView({
         
         {/* Left Column (Lists and Filters) - 9 cols */}
         <div className="lg:col-span-9 flex flex-col gap-4">
+          <MisProyectos onAbrir={(id) => { setSelectedProyectoId(id); setView("proyecto-detail"); }} />
           
           {/* Filter Container */}
           <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col gap-3.5" id="search-filter-card">
@@ -716,6 +720,16 @@ export default function ProyectosView({
                 <span>{soloVigentes ? "Solo Vigentes" : "Todos (Incluye Leyes)"}</span>
               </button>
 
+              {/* Solo tratados en comisión en los últimos 30 días (registro oficial) */}
+              <button
+                type="button"
+                onClick={() => { setSoloActivos(!soloActivos); setPage(1); }}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition duration-200 border cursor-pointer ${soloActivos ? "bg-blue-600 border-blue-700 text-white" : "bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200"}`}
+                title="Solo proyectos tratados en alguna comisión en los últimos 30 días, del más reciente al más antiguo"
+              >
+                <span>Activos en comisión (30 días)</span>
+              </button>
+
               {/* Solo con informe financiero (DIPRES) */}
               <button
                 type="button"
@@ -739,6 +753,7 @@ export default function ProyectosView({
                   setOrigenFilter("Todos");
                   setSoloVigentes(true);
                   setSoloConIF(false);
+                  setSoloActivos(false);
                   setSearchFilter("");
                   setPage(1);
                   setSearchExecution(prev => prev + 1);
@@ -853,6 +868,7 @@ export default function ProyectosView({
                         <span className="bg-slate-900 text-white px-2.5 py-0.5 rounded-lg font-mono font-bold">
                           Boletín {proyecto.id}
                         </span>
+                        {(proyecto as any).ultimaSesion && <span className="bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded-lg">Última sesión en comisión: {(proyecto as any).ultimaSesion.split("-").reverse().join("-")}</span>}
 
                         {(() => {
                           const ifs = ifPorBoletin?.[claveBoletinListado(proyecto.id)];

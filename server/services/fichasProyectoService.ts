@@ -115,3 +115,26 @@ export async function importarFicha(boletin: string, xml: string): Promise<{ ok:
   await guardarIndice(i);
   return { ok: true, cambio };
 }
+
+let cacheActividad: { en: number; mapa: Map<string, string> } | null = null;
+/** Última sesión de comisión ya realizada (registro oficial) por boletín, desde el inicio del período. */
+export async function actividadReciente(): Promise<Map<string, string>> {
+  if (cacheActividad && Date.now() - cacheActividad.en < 10 * 60 * 1000) return cacheActividad.mapa;
+  const d = new Date(); const hoy = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const filas = await consultar({
+    from: [{ collectionId: "registro_sesiones" }],
+    select: { fields: [{ fieldPath: "boletines" }, { fieldPath: "fecha" }] },
+    where: { fieldFilter: { field: { fieldPath: "fecha" }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: INICIO_PERIODO } } },
+    limit: 6000,
+  }).catch(() => null);
+  if (!filas) return cacheActividad?.mapa || new Map();
+  const mapa = new Map<string, string>();
+  for (const f of filas) {
+    const x: any = camposAObjeto(f.datos);
+    const fecha = String(x.fecha || "");
+    if (!fecha || fecha > hoy) continue;
+    for (const b0 of Array.isArray(x.boletines) ? x.boletines : []) { const b = boletinNormal(b0); if (b && fecha > (mapa.get(b) || "")) mapa.set(b, fecha); }
+  }
+  cacheActividad = { en: Date.now(), mapa };
+  return mapa;
+}

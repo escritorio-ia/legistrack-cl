@@ -929,13 +929,29 @@ export default function ProyectoDetailView({
         </div>
         <div className="flex flex-wrap gap-2">
           <button 
+            onClick={() => {
+              if (toggleFollowProy) {
+                toggleFollowProy(proyectoId);
+              }
+            }}
+            className={`flex items-center gap-1.5 font-bold text-xs px-3.5 py-2 rounded-xl border transition-all cursor-pointer ${
+              isFollowing 
+                ? "bg-amber-50 border-amber-300 text-amber-700 font-bold" 
+                : "bg-amber-500 border-amber-500 text-white hover:bg-amber-600 shadow-2xs"
+            }`}
+            id="follow-project-btn"
+          >
+            <Star className={`w-3.5 h-3.5 ${isFollowing ? "fill-amber-400 text-amber-500" : ""}`} />
+            <span>{isFollowing ? "Siguiendo" : "Seguir"}</span>
+          </button>
+          <button 
             onClick={() => setIsFichaModalOpen(true)}
             className="flex items-center gap-1.5 font-bold text-xs px-3.5 py-2 rounded-xl bg-slate-900 text-white hover:bg-slate-800 shadow-2xs transition-all cursor-pointer"
             title="Generar Ficha Ejecutiva Formal para Impresión o PDF"
             id="open-ficha-ejecutiva-btn"
           >
             <FileText className="w-3.5 h-3.5 text-blue-300" />
-            <span>Ficha Formal PDF</span>
+            <span>Exportar minuta</span>
           </button>
 
           <button 
@@ -971,7 +987,7 @@ export default function ProyectoDetailView({
             id="sync-project-online-btn"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? "animate-spin" : ""}`} />
-            <span>{isSyncing ? "Sincronizando..." : "Actualizar Datos"}</span>
+            <span>{isSyncing ? "Actualizando…" : "Actualizar"}</span>
           </button>
 
           <button 
@@ -980,25 +996,10 @@ export default function ProyectoDetailView({
             title="Abrir Notas Colaborativas en Cloud con Firebase"
           >
             <Building2 className="w-3.5 h-3.5 text-blue-600" />
-            <span>Notas de Equipo (Cloud)</span>
+            <span>Notas del equipo</span>
           </button>
 
-          <button 
-            onClick={() => {
-              if (toggleFollowProy) {
-                toggleFollowProy(proyectoId);
-              }
-            }}
-            className={`flex items-center gap-1.5 font-bold text-xs px-3.5 py-2 rounded-xl border transition-all cursor-pointer ${
-              isFollowing 
-                ? "bg-amber-50 border-amber-300 text-amber-700 font-bold" 
-                : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50 shadow-2xs"
-            }`}
-            id="follow-project-btn"
-          >
-            <Star className={`w-3.5 h-3.5 ${isFollowing ? "fill-amber-400 text-amber-500" : ""}`} />
-            <span>{isFollowing ? "Siguiendo" : "Seguir"}</span>
-          </button>
+
 
           <a
             href={`https://www.camara.cl/legislacion/proyectos/busqueda.aspx?prmTexto=${encodeURIComponent(proyecto.id)}`}

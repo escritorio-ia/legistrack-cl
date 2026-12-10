@@ -255,7 +255,7 @@ apiRouter.get("/health", async (req: Request, res: Response) => {
 // 2. PROYECTOS & BOLETINES
 // ============================================================================
 apiRouter.get("/proyectos", async (req: Request, res: Response) => {
-  const { query, estado, camara, materia, urgencia, origen, solo_vigentes, con_if, page = 1, limit = 10 } = req.query;
+  const { query, estado, camara, materia, urgencia, origen, solo_vigentes, con_if, activos, page = 1, limit = 10 } = req.query;
 
   await asegurarIndiceOficial();
   const masterProyectos = getAllMasterProyectos();
@@ -323,6 +323,19 @@ apiRouter.get("/proyectos", async (req: Request, res: Response) => {
 
   if (estado && estado !== "Todos") {
     filtered = filtered.filter(p => p.estado.toLowerCase() === String(estado).toLowerCase());
+  }
+
+  // Solo proyectos tratados en comisión en los últimos N días (registro oficial), del más reciente al más antiguo.
+  const diasActivos = Number(activos) || 0;
+  if (diasActivos > 0) {
+    try {
+      const { actividadReciente } = await import("../services/fichasProyectoService");
+      const act = await actividadReciente();
+      const d = new Date(Date.now() - diasActivos * 86400000);
+      const desde = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      const ultima = (p: Proyecto) => act.get(String(p.id || "").replace(/\./g, "")) || "";
+      filtered = filtered.filter(p => ultima(p) >= desde).map(p => ({ ...p, ultimaSesion: ultima(p) } as any)).sort((a: any, b: any) => b.ultimaSesion.localeCompare(a.ultimaSesion));
+    } catch { filtered = []; }
   }
 
   if (camara && camara !== "Todas") {
@@ -533,6 +546,16 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
     await escribirDoc(`proyectos_comision/${comisionId}`, { filas: JSON.stringify(filas), comiid: String(body.comiid), actualizado: new Date().toISOString(), total: filas.length });
     res.json({ ok: true, proyectos: filas.length, eventos });
   } catch (err: any) { res.status(500).json({ ok: false, error: err?.message || String(err) }); }
+});
+
+// Última sesión de comisión (registro oficial) de una lista de boletines: para "Mis proyectos".
+apiRouter.get("/proyectos/actividad", async (req: Request, res: Response) => {
+  try {
+    const { actividadReciente, boletinNormal } = await import("../services/fichasProyectoService");
+    const act = await actividadReciente();
+    const lista = String(req.query.boletines || "").split(",").map(boletinNormal).filter(Boolean).slice(0, 100);
+    res.json(Object.fromEntries(lista.map((b) => [b, act.get(b) || null])));
+  } catch (err: any) { res.status(500).json({ error: err?.message || String(err) }); }
 });
 
 // Fichas de tramitación del Senado que la extensión debe traer (el Senado no responde a Vercel).

@@ -105,9 +105,9 @@ export default function NotasColaborativasDrawer({
     localStorage.setItem(storageKey, JSON.stringify(updated));
 
     // Save to Firebase Firestore Cloud
-    saveNotaColaborativaToFirestore(nuevaNota).then(() => {
-      setSyncToast(true);
-      setTimeout(() => setSyncToast(false), 2500);
+    saveNotaColaborativaToFirestore(nuevaNota).then((ok) => {
+      if (ok) { setSyncToast(true); setTimeout(() => setSyncToast(false), 2500); }
+      else alert("La nota quedó solo en este navegador: no se pudo guardar en la base compartida. Revise la conexión e intente de nuevo.");
     });
   };
 
