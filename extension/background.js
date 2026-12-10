@@ -470,7 +470,8 @@ async function sincronizarFichasProyectos(forzar = false) {
     await new Promise((res) => setTimeout(res, 1500)); // sin apuro: no cargar el sitio del Senado
   }
   await chrome.storage.local.set({ fichasUltima: Date.now(), fichasEnCurso: 0 });
-  await registrar("fichas", { ok: errores === 0, detalle: `${ok} fichas de proyectos${cambios ? ` · ${cambios} con cambios` : ""}${errores ? ` · ${errores} con error` : ""}` });
+  // Unas pocas fichas que el Senado no entrega son normales (se reintentan a los 3 días): solo es falla si no llegó ninguna.
+  await registrar("fichas", { ok: ok > 0 || lista.length === 0, detalle: `${ok} fichas de proyectos${cambios ? ` · ${cambios} con cambios` : ""}${errores ? ` · ${errores} con error` : ""}` });
 }
 chrome.runtime.onMessage.addListener((msg, _s, responder) => {
   if (msg?.tipo === "fichas-proyectos") { sincronizarFichasProyectos(true).then(() => responder({ ok: true })); return true; }
