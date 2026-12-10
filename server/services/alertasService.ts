@@ -66,7 +66,7 @@ export async function alertasReales(boletinesEntrada: string[]): Promise<AlertaR
       const fecha = String(d.fecha || "").slice(0, 10);
       if (fecha && fecha < desde) continue;
       out.push({ id: `ev-${f.id}`, boletinId: d.boletin, tipo: /publicad|ley|aprobad/i.test(d.despues || "") ? "votacion" : "indicador", fecha, tiempo: cuando(fecha), fuente: "lista oficial de tramitación",
-        titulo: d.tipo === "tramite" ? `Avanzó en la tramitación: boletín ${d.boletin}` : d.tipo === "ingreso" ? `Ingresó a ${d.comision}: boletín ${d.boletin}` : `Cambio de estado: boletín ${d.boletin}`,
+        titulo: d.tipo === "tramite" ? (d.fase ? `Pasó a ${d.fase}: boletín ${d.boletin}` : d.urgencia ? `Urgencia ${d.urgencia}: boletín ${d.boletin}` : `Avanzó en la tramitación: boletín ${d.boletin}`) : d.tipo === "ingreso" ? `Ingresó a ${d.comision}: boletín ${d.boletin}` : `Cambio de estado: boletín ${d.boletin}`,
         subtitulo: d.tipo === "ingreso" ? `Aparece en la lista oficial de la comisión con estado "${d.despues}".` : `En ${d.comision}: "${d.antes}" → "${d.despues}".` });
     }
   }

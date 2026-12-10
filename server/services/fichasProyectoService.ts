@@ -103,7 +103,9 @@ export async function importarFicha(boletin: string, xml: string): Promise<{ ok:
     const antes = resumen(previa.proyecto), despues = resumen(p);
     if (antes !== despues) {
       cambio = true;
-      await escribirDoc(`eventos_proyectos/ficha_${b}_${ahora.slice(0, 10)}`, { boletin: b, comisionId: "", comision: "la tramitación oficial", tipo: "tramite", antes, despues, fecha: ahora }).catch(() => undefined);
+      const fA = faseOficial(previa.proyecto.etapa, (previa.proyecto as any).subetapa), fD = faseOficial(p.etapa, (p as any).subetapa);
+      const urgencia = previa.proyecto.urgencia !== p.urgencia ? p.urgencia : "";
+      await escribirDoc(`eventos_proyectos/ficha_${b}_${ahora.slice(0, 10)}`, { boletin: b, comisionId: "", comision: "la tramitación oficial", tipo: "tramite", antes, despues, fase: fA !== fD ? fD : "", urgencia, fecha: ahora }).catch(() => undefined);
     }
   }
   await escribirDoc(`fichas_proyecto/${b}`, { proyecto: JSON.stringify(p), actualizado: ahora, ...camposResumen(p) });
@@ -137,4 +139,18 @@ export async function actividadReciente(): Promise<Map<string, string>> {
   }
   cacheActividad = { en: Date.now(), mapa };
   return mapa;
+}
+
+/** Fase oficial a partir de la etapa y subetapa de la ficha del Senado (texto oficial, sin suponer). */
+export const FASES_OFICIALES = ["Primer informe de comisión", "Segundo informe de comisión", "Discusión en Sala", "Comisión Mixta", "Trámite final (veto, TC, promulgación)", "Terminado"] as const;
+export function faseOficial(etapa?: string, subetapa?: string): string {
+  const e = String(etapa || "").toLowerCase(), s = String(subetapa || "").toLowerCase();
+  if (!e && !s || /^no informad/.test(e) && !s) return "";
+  if (/terminad|archiv|retirad|rechazad|publicad/.test(e)) return "Terminado";
+  if (/mixta/.test(`${e} ${s}`)) return "Comisión Mixta";
+  if (/tribunal constitucional|veto|observaciones|promulgaci|aprobaci[oó]n presidencial|oficio de ley/.test(`${e} ${s}`)) return "Trámite final (veto, TC, promulgación)";
+  if (/segundo informe/.test(s)) return "Segundo informe de comisión";
+  if (/primer informe|informe de comisi/.test(s)) return "Primer informe de comisión";
+  if (/sala|discusi[oó]n (general|particular)|cuenta/.test(s)) return "Discusión en Sala";
+  return "";
 }

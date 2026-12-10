@@ -255,7 +255,7 @@ apiRouter.get("/health", async (req: Request, res: Response) => {
 // 2. PROYECTOS & BOLETINES
 // ============================================================================
 apiRouter.get("/proyectos", async (req: Request, res: Response) => {
-  const { query, estado, camara, materia, urgencia, origen, solo_vigentes, con_if, activos, page = 1, limit = 10 } = req.query;
+  const { query, estado, camara, materia, urgencia, origen, solo_vigentes, con_if, activos, fase, page = 1, limit = 10 } = req.query;
 
   await asegurarIndiceOficial();
   const masterProyectos = getAllMasterProyectos();
@@ -323,6 +323,12 @@ apiRouter.get("/proyectos", async (req: Request, res: Response) => {
 
   if (estado && estado !== "Todos") {
     filtered = filtered.filter(p => p.estado.toLowerCase() === String(estado).toLowerCase());
+  }
+
+  // Fase oficial según la ficha de tramitación (etapa y subetapa del Senado). Sin ficha: no se clasifica.
+  if (fase && fase !== "Todas") {
+    const { faseOficial } = await import("../services/fichasProyectoService");
+    filtered = filtered.filter(p => faseOficial(p.etapa, (p as any).subetapa) === String(fase));
   }
 
   // Solo proyectos tratados en comisión en los últimos N días (registro oficial), del más reciente al más antiguo.

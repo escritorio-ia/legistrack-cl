@@ -255,6 +255,7 @@ export default function ProyectosView({
   const [origenFilter, setOrigenFilter] = useState("Todos");
   const [soloVigentes, setSoloVigentes] = useState(true);
   const [soloActivos, setSoloActivos] = useState(false);
+  const [faseFilter, setFaseFilter] = useState("Todas");
   // Informes financieros (DIPRES) por boletín y filtro "solo con informe financiero".
   const [ifPorBoletin, setIfPorBoletin] = useState<Record<string, { numero: string; estado: string; materia: string; pdf: string }[]> | null>(null);
   const [soloConIF, setSoloConIF] = useState(false);
@@ -357,6 +358,7 @@ export default function ProyectosView({
     if (origenFilter !== "Todos") url += `&origen=${encodeURIComponent(origenFilter)}`;
     if (soloConIF) url += `&con_if=true`;
     if (soloActivos) url += `&activos=30`;
+    if (faseFilter !== "Todas") url += `&fase=${encodeURIComponent(faseFilter)}`;
 
     // Si cambian los filtros antes de que llegue la respuesta, esa respuesta atrasada se descarta.
     let vigente = true;
@@ -383,9 +385,9 @@ export default function ProyectosView({
       })
       .finally(() => { if (vigente) setActualizando(false); });
     return () => { vigente = false; };
-  }, [searchExecution, searchFilter, estadoFilter, camaraFilter, materiaFilter, urgenciaFilter, origenFilter, soloVigentes, page, limit, soloConIF, ifPorBoletin, soloActivos]);
+  }, [searchExecution, searchFilter, estadoFilter, camaraFilter, materiaFilter, urgenciaFilter, origenFilter, soloVigentes, page, limit, soloConIF, ifPorBoletin, soloActivos, faseFilter]);
 
-  const filtrosActivos = [estadoFilter !== "Todos", camaraFilter !== "Todas", materiaFilter !== "Todas", urgenciaFilter !== "Todas", origenFilter !== "Todos", !soloVigentes, soloConIF, soloActivos, !!(searchFilter || "").trim()].filter(Boolean).length;
+  const filtrosActivos = [estadoFilter !== "Todos", camaraFilter !== "Todas", materiaFilter !== "Todas", urgenciaFilter !== "Todas", origenFilter !== "Todos", !soloVigentes, soloConIF, soloActivos, faseFilter !== "Todas", !!(searchFilter || "").trim()].filter(Boolean).length;
 
   const handleExportCSV = () => {
     if (proyectos.length === 0) return;
@@ -720,6 +722,18 @@ export default function ProyectosView({
                 <span>{soloVigentes ? "Solo Vigentes" : "Todos (Incluye Leyes)"}</span>
               </button>
 
+              {/* Fase oficial (etapa y subetapa de la ficha de tramitación) */}
+              <select
+                value={faseFilter}
+                onChange={(e) => { setFaseFilter(e.target.value); setPage(1); }}
+                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
+                title="Fase según la ficha oficial de tramitación. Los proyectos sin ficha todavía no aparecen al filtrar."
+                id="filter-select-fase"
+              >
+                <option value="Todas">Fase: todas</option>
+                {["Primer informe de comisión", "Segundo informe de comisión", "Discusión en Sala", "Comisión Mixta", "Trámite final (veto, TC, promulgación)", "Terminado"].map((f) => <option key={f} value={f}>{f}</option>)}
+              </select>
+
               {/* Solo tratados en comisión en los últimos 30 días (registro oficial) */}
               <button
                 type="button"
@@ -754,6 +768,7 @@ export default function ProyectosView({
                   setSoloVigentes(true);
                   setSoloConIF(false);
                   setSoloActivos(false);
+                  setFaseFilter("Todas");
                   setSearchFilter("");
                   setPage(1);
                   setSearchExecution(prev => prev + 1);

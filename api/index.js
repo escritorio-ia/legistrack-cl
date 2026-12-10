@@ -13174,9 +13174,11 @@ var init_relacionadosService = __esm({
 // server/services/fichasProyectoService.ts
 var fichasProyectoService_exports = {};
 __export(fichasProyectoService_exports, {
+  FASES_OFICIALES: () => FASES_OFICIALES,
   actividadReciente: () => actividadReciente,
   boletinNormal: () => boletinNormal,
   boletinesPendientes: () => boletinesPendientes,
+  faseOficial: () => faseOficial,
   fichaGuardada: () => fichaGuardada,
   importarFicha: () => importarFicha,
   resumenesFichas: () => resumenesFichas,
@@ -13276,7 +13278,9 @@ async function importarFicha(boletin, xml) {
     const antes = resumen(previa.proyecto), despues = resumen(p);
     if (antes !== despues) {
       cambio = true;
-      await escribirDoc(`eventos_proyectos/ficha_${b}_${ahora.slice(0, 10)}`, { boletin: b, comisionId: "", comision: "la tramitaci\xF3n oficial", tipo: "tramite", antes, despues, fecha: ahora }).catch(() => void 0);
+      const fA = faseOficial(previa.proyecto.etapa, previa.proyecto.subetapa), fD = faseOficial(p.etapa, p.subetapa);
+      const urgencia = previa.proyecto.urgencia !== p.urgencia ? p.urgencia : "";
+      await escribirDoc(`eventos_proyectos/ficha_${b}_${ahora.slice(0, 10)}`, { boletin: b, comisionId: "", comision: "la tramitaci\xF3n oficial", tipo: "tramite", antes, despues, fase: fA !== fD ? fD : "", urgencia, fecha: ahora }).catch(() => void 0);
     }
   }
   await escribirDoc(`fichas_proyecto/${b}`, { proyecto: JSON.stringify(p), actualizado: ahora, ...camposResumen(p) });
@@ -13312,7 +13316,18 @@ async function actividadReciente() {
   cacheActividad = { en: Date.now(), mapa };
   return mapa;
 }
-var INDICE2, INICIO_PERIODO2, DIAS_VIGENCIA, CAMPOS, camposResumen, cacheResumen, cacheActividad;
+function faseOficial(etapa, subetapa) {
+  const e = String(etapa || "").toLowerCase(), s = String(subetapa || "").toLowerCase();
+  if (!e && !s || /^no informad/.test(e) && !s) return "";
+  if (/terminad|archiv|retirad|rechazad|publicad/.test(e)) return "Terminado";
+  if (/mixta/.test(`${e} ${s}`)) return "Comisi\xF3n Mixta";
+  if (/tribunal constitucional|veto|observaciones|promulgaci|aprobaci[oó]n presidencial|oficio de ley/.test(`${e} ${s}`)) return "Tr\xE1mite final (veto, TC, promulgaci\xF3n)";
+  if (/segundo informe/.test(s)) return "Segundo informe de comisi\xF3n";
+  if (/primer informe|informe de comisi/.test(s)) return "Primer informe de comisi\xF3n";
+  if (/sala|discusi[oó]n (general|particular)|cuenta/.test(s)) return "Discusi\xF3n en Sala";
+  return "";
+}
+var INDICE2, INICIO_PERIODO2, DIAS_VIGENCIA, CAMPOS, camposResumen, cacheResumen, cacheActividad, FASES_OFICIALES;
 var init_fichasProyectoService = __esm({
   "server/services/fichasProyectoService.ts"() {
     init_firestoreRest();
@@ -13324,6 +13339,7 @@ var init_fichasProyectoService = __esm({
     camposResumen = (p) => Object.fromEntries(CAMPOS.map((k) => [k, String(p[k] || "")]));
     cacheResumen = null;
     cacheActividad = null;
+    FASES_OFICIALES = ["Primer informe de comisi\xF3n", "Segundo informe de comisi\xF3n", "Discusi\xF3n en Sala", "Comisi\xF3n Mixta", "Tr\xE1mite final (veto, TC, promulgaci\xF3n)", "Terminado"];
   }
 });
 
@@ -13528,7 +13544,7 @@ async function alertasReales(boletinesEntrada) {
         fecha,
         tiempo: cuando(fecha),
         fuente: "lista oficial de tramitaci\xF3n",
-        titulo: d.tipo === "tramite" ? `Avanz\xF3 en la tramitaci\xF3n: bolet\xEDn ${d.boletin}` : d.tipo === "ingreso" ? `Ingres\xF3 a ${d.comision}: bolet\xEDn ${d.boletin}` : `Cambio de estado: bolet\xEDn ${d.boletin}`,
+        titulo: d.tipo === "tramite" ? d.fase ? `Pas\xF3 a ${d.fase}: bolet\xEDn ${d.boletin}` : d.urgencia ? `Urgencia ${d.urgencia}: bolet\xEDn ${d.boletin}` : `Avanz\xF3 en la tramitaci\xF3n: bolet\xEDn ${d.boletin}` : d.tipo === "ingreso" ? `Ingres\xF3 a ${d.comision}: bolet\xEDn ${d.boletin}` : `Cambio de estado: bolet\xEDn ${d.boletin}`,
         subtitulo: d.tipo === "ingreso" ? `Aparece en la lista oficial de la comisi\xF3n con estado "${d.despues}".` : `En ${d.comision}: "${d.antes}" \u2192 "${d.despues}".`
       });
     }
@@ -20743,7 +20759,7 @@ apiRouter.get("/health", async (req, res) => {
   });
 });
 apiRouter.get("/proyectos", async (req, res) => {
-  const { query, estado, camara, materia, urgencia, origen, solo_vigentes, con_if, activos, page = 1, limit = 10 } = req.query;
+  const { query, estado, camara, materia, urgencia, origen, solo_vigentes, con_if, activos, fase, page = 1, limit = 10 } = req.query;
   await asegurarIndiceOficial();
   const masterProyectos = getAllMasterProyectos();
   const listadoSenado = await fetchProyectosListadoFromSenado();
@@ -20801,6 +20817,10 @@ apiRouter.get("/proyectos", async (req, res) => {
   }
   if (estado && estado !== "Todos") {
     filtered = filtered.filter((p) => p.estado.toLowerCase() === String(estado).toLowerCase());
+  }
+  if (fase && fase !== "Todas") {
+    const { faseOficial: faseOficial2 } = await Promise.resolve().then(() => (init_fichasProyectoService(), fichasProyectoService_exports));
+    filtered = filtered.filter((p) => faseOficial2(p.etapa, p.subetapa) === String(fase));
   }
   const diasActivos = Number(activos) || 0;
   if (diasActivos > 0) {
