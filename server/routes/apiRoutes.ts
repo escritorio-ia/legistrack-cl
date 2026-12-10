@@ -532,7 +532,15 @@ apiRouter.get("/firebase/estado", async (_req: Request, res: Response) => {
   const c = cuentaServicio();
   let acceso = "";
   if (c) acceso = await tokenAcceso().then((t) => (t ? "ok" : "sin token")).catch((e: any) => e?.message || String(e));
-  res.json({ cuentaServicio: !!c, correo: c ? c.client_email.replace(/^(.{3}).*(@.*)$/, "$1…$2") : null, accesoGoogle: c ? acceso : null, problema: c ? "" : problemaCuenta });
+  // Prueba real de lectura (sin datos sensibles): muestra el error exacto si Firestore no responde.
+  let lectura = "";
+  try {
+    const { conexionFirestore } = await import("../services/firestoreRest");
+    const { base, key } = conexionFirestore();
+    const r = await fetch(`${base}/fichas_proyecto_indice/estado?mask.fieldPaths=actualizado&key=${key}`, { signal: AbortSignal.timeout(10000) });
+    lectura = r.ok ? "ok" : `HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`;
+  } catch (e: any) { lectura = `error: ${e?.message || String(e)}`; }
+  res.json({ cuentaServicio: !!c, correo: c ? c.client_email.replace(/^(.{3}).*(@.*)$/, "$1…$2") : null, accesoGoogle: c ? acceso : null, lectura, problema: c ? "" : problemaCuenta });
 });
 
 // Estado de las claves de IA (sin gastar consultas).

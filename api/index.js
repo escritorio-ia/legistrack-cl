@@ -21048,7 +21048,16 @@ apiRouter.get("/firebase/estado", async (_req, res) => {
   const c = cuentaServicio();
   let acceso = "";
   if (c) acceso = await tokenAcceso().then((t) => t ? "ok" : "sin token").catch((e) => e?.message || String(e));
-  res.json({ cuentaServicio: !!c, correo: c ? c.client_email.replace(/^(.{3}).*(@.*)$/, "$1\u2026$2") : null, accesoGoogle: c ? acceso : null, problema: c ? "" : problemaCuenta });
+  let lectura = "";
+  try {
+    const { conexionFirestore: conexionFirestore2 } = await Promise.resolve().then(() => (init_firestoreRest(), firestoreRest_exports));
+    const { base, key } = conexionFirestore2();
+    const r = await fetch(`${base}/fichas_proyecto_indice/estado?mask.fieldPaths=actualizado&key=${key}`, { signal: AbortSignal.timeout(1e4) });
+    lectura = r.ok ? "ok" : `HTTP ${r.status}: ${(await r.text()).slice(0, 200)}`;
+  } catch (e) {
+    lectura = `error: ${e?.message || String(e)}`;
+  }
+  res.json({ cuentaServicio: !!c, correo: c ? c.client_email.replace(/^(.{3}).*(@.*)$/, "$1\u2026$2") : null, accesoGoogle: c ? acceso : null, lectura, problema: c ? "" : problemaCuenta });
 });
 apiRouter.get("/ia/estado", async (_req, res) => {
   const { estadoOpenAI: estadoOpenAI2 } = await Promise.resolve().then(() => (init_openaiService(), openaiService_exports));
