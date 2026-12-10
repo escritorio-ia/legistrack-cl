@@ -33,7 +33,7 @@ export default function InformeSesionHoja({ informe, comision, fecha, videoId, d
           <h1 className="font-serif text-xl font-bold text-[#0b3a6e] leading-tight mt-0.5">{comision || "Comisión no informada"}</h1>
           <p className="text-[13px] text-slate-500">{fecha || "Fecha no informada"}</p>
         </div>
-        <span className="text-[11px] font-bold text-[#0b3a6e] border-[1.5px] border-[#0b3a6e] rounded px-2 py-1 whitespace-nowrap">{desdeActa ? "Basado en el acta oficial" : "Basado en transcripción"}</span>
+        <span className="text-[11px] font-bold text-[#0b3a6e] border-[1.5px] border-[#0b3a6e] rounded px-2 py-1 whitespace-nowrap">{desdeActa ? "Basado en el acta oficial" : informe.fuenteTranscripcion === "externa" ? "Basado en transcripción externa (no revisada)" : "Basado en transcripción"}</span>
       </header>
 
       <H2 n="I." t="Ficha de la sesión" />

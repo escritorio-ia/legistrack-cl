@@ -188,6 +188,13 @@ export async function generarInformeSesion(p: ParamsInforme): Promise<{ disponib
   return { disponible: false, motivo: motivos.join(" | ") || "GEMINI_API_KEY no está configurada en el servidor." };
 }
 
+/** Informe redactado solo con OpenAI (transcripciones externas: no gasta el saldo de Gemini). */
+export async function generarInformeSesionSoloOpenAI(p: ParamsInforme) {
+  const { openaiConfigurado } = await import("./openaiService");
+  if (!openaiConfigurado()) return { disponible: false as const, motivo: "Falta OPENAI_API_KEY en el servidor." };
+  return generarInformeSesionOpenAI(p);
+}
+
 /** Mismo informe (mismo prompt, mismo esquema y misma validación contra la transcripción), redactado por OpenAI. */
 async function generarInformeSesionOpenAI(p: ParamsInforme): Promise<{ disponible: true; informe: InformeSesion } | { disponible: false; motivo: string }> {
   const segmentos = (p.segmentos || []).filter((g) => g && Number.isFinite(Number(g.segundos)) && String(g.texto || "").trim())

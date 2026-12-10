@@ -597,6 +597,19 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
   } catch (err: any) { res.status(500).json({ ok: false, error: err?.message || String(err) }); }
 });
 
+// Transcripciones externas (Google Drive): estado y procesamiento de a un documento por llamada (informe con OpenAI).
+apiRouter.get("/transcripcion/externa/estado", async (_req: Request, res: Response) => {
+  try {
+    const { listarDrive, leerEstado } = await import("../services/transcripcionExternaService");
+    const [docs, estado] = await Promise.all([listarDrive(), leerEstado().catch(() => ({}))]);
+    res.json({ docs: docs.map((d) => ({ ...d, ...(estado as any)[d.id] })) });
+  } catch (err: any) { res.status(500).json({ docs: [], error: err?.message || String(err) }); }
+});
+apiRouter.post("/transcripcion/externa/procesar", async (_req: Request, res: Response) => {
+  try { const { procesarSiguiente } = await import("../services/transcripcionExternaService"); res.json(await procesarSiguiente()); }
+  catch (err: any) { res.status(500).json({ error: err?.message || String(err) }); }
+});
+
 // Salud de las fuentes: qué dato dejó de llegar y qué hacer.
 apiRouter.get("/salud-fuentes", async (_req: Request, res: Response) => {
   try { const { saludFuentes } = await import("../services/saludFuentesService"); res.json(await saludFuentes()); }

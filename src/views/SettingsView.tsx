@@ -5,6 +5,7 @@
 
 import InventarioDatos from "../components/InventarioDatos";
 import SaludFuentes from "../components/SaludFuentes";
+import TranscripcionesDrive from "../components/TranscripcionesDrive";
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { 
@@ -176,6 +177,7 @@ export default function SettingsView({
     >
       {/* Inventario de datos cargados */}
       <SaludFuentes />
+      <TranscripcionesDrive />
       <InventarioDatos />
 
       {/* Settings Header */}

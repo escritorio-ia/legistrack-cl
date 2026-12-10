@@ -10988,14 +10988,14 @@ function ventanas(texto, marcadores, ancho, max2) {
 async function resumenPasoComision(boletinId, comision) {
   const digits = String(boletinId || "").replace(/\./g, "").match(/\d{3,6}/)?.[0] || "";
   if (!digits || !comision) return { disponible: false, motivo: "Faltan el bolet\xEDn o la comisi\xF3n." };
-  const norm7 = (x) => x.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
-  const clave2 = `resumen_comision_v3_${digits}_${norm7(comision)}`;
+  const norm8 = (x) => x.toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const clave2 = `resumen_comision_v3_${digits}_${norm8(comision)}`;
   const previo = cache.get(clave2);
   if (previo) return previo;
   const p = await fetchProyectoFromSenado(digits);
   if (!p) return { disponible: false, motivo: "No se encontr\xF3 el proyecto en la ficha oficial del Senado." };
-  const nucleo = norm7(comision).replace(/^comision\s+(especial\s+)?(de\s+)?/, "").split(/[^a-z0-9]+/).filter((w) => w.length > 3).slice(0, 2);
-  const informes = (p.documentos || []).filter((d) => d.tipo === "Informe" && d.url && nucleo.every((w) => norm7(d.titulo).includes(w))).sort((a, b) => (a.fecha || "").localeCompare(b.fecha || "")).slice(0, 2);
+  const nucleo = norm8(comision).replace(/^comision\s+(especial\s+)?(de\s+)?/, "").split(/[^a-z0-9]+/).filter((w) => w.length > 3).slice(0, 2);
+  const informes = (p.documentos || []).filter((d) => d.tipo === "Informe" && d.url && nucleo.every((w) => norm8(d.titulo).includes(w))).sort((a, b) => (a.fecha || "").localeCompare(b.fecha || "")).slice(0, 2);
   if (informes.length === 0) {
     return { disponible: false, comision, motivo: "Esta comisi\xF3n a\xFAn no ha emitido un informe en el expediente; el resumen estar\xE1 disponible cuando lo publique." };
   }
@@ -11940,7 +11940,8 @@ function normalizarInforme(inf) {
     descartados: Number(inf?.descartados) || 0,
     modelo: inf?.modelo,
     generado: inf?.generado,
-    fuenteInforme: inf?.fuenteInforme === "acta" ? "acta" : "transcripcion"
+    fuenteInforme: inf?.fuenteInforme === "acta" ? "acta" : "transcripcion",
+    fuenteTranscripcion: inf?.fuenteTranscripcion === "externa" ? "externa" : "propia"
   };
 }
 function intervinientes(inf) {
@@ -12749,7 +12750,8 @@ var informeSesionService_exports = {};
 __export(informeSesionService_exports, {
   geminiJSON: () => geminiJSON,
   generarInformeDesdeActa: () => generarInformeDesdeActa,
-  generarInformeSesion: () => generarInformeSesion
+  generarInformeSesion: () => generarInformeSesion,
+  generarInformeSesionSoloOpenAI: () => generarInformeSesionSoloOpenAI
 });
 async function resultadoOficial(comision, fecha, hora) {
   const normC = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(comision|de|del|la|el|y)\b/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
@@ -12894,6 +12896,11 @@ async function generarInformeSesion(p) {
     motivos.push(o.motivo);
   }
   return { disponible: false, motivo: motivos.join(" | ") || "GEMINI_API_KEY no est\xE1 configurada en el servidor." };
+}
+async function generarInformeSesionSoloOpenAI(p) {
+  const { openaiConfigurado: openaiConfigurado2 } = await Promise.resolve().then(() => (init_openaiService(), openaiService_exports));
+  if (!openaiConfigurado2()) return { disponible: false, motivo: "Falta OPENAI_API_KEY en el servidor." };
+  return generarInformeSesionOpenAI(p);
 }
 async function generarInformeSesionOpenAI(p) {
   const segmentos = (p.segmentos || []).filter((g) => g && Number.isFinite(Number(g.segundos)) && String(g.texto || "").trim()).map((g) => ({ segundos: Number(g.segundos), orador: String(g.orador || ""), texto: String(g.texto) }));
@@ -13425,6 +13432,150 @@ var init_fichasProyectoService = __esm({
     cacheResumen = null;
     cacheActividad = null;
     FASES_OFICIALES = ["Primer informe de comisi\xF3n", "Segundo informe de comisi\xF3n", "Discusi\xF3n en Sala", "Comisi\xF3n Mixta", "Tr\xE1mite final (veto, TC, promulgaci\xF3n)", "Terminado"];
+  }
+});
+
+// server/services/transcripcionExternaService.ts
+var transcripcionExternaService_exports = {};
+__export(transcripcionExternaService_exports, {
+  CARPETA_DRIVE: () => CARPETA_DRIVE,
+  leerEstado: () => leerEstado,
+  listarDrive: () => listarDrive,
+  parsearTranscripcion: () => parsearTranscripcion,
+  procesarDocumento: () => procesarDocumento,
+  procesarSiguiente: () => procesarSiguiente
+});
+async function listarDrive(raiz3 = CARPETA_DRIVE) {
+  const out = [];
+  const cola = [[raiz3, ""]];
+  for (let n = 0; cola.length && n < 60; n++) {
+    const [id, ruta] = cola.shift();
+    const r = await fetch(`https://drive.google.com/embeddedfolderview?id=${encodeURIComponent(id)}`, { headers: UA2, signal: AbortSignal.timeout(15e3) });
+    if (!r.ok) throw new Error(`Drive respondi\xF3 HTTP ${r.status} al listar la carpeta.`);
+    const h = await r.text();
+    const re = /<div class="flip-entry" id="entry-([^"]+)"[\s\S]*?<a href="([^"]*)"[\s\S]*?<div class="flip-entry-title">([^<]*)<\/div>[\s\S]*?<div class="flip-entry-last-modified"><div>([^<]*)</g;
+    let m;
+    while (m = re.exec(h)) {
+      const [, eid, href, titulo, mod] = m;
+      if (/folders/.test(href)) cola.push([eid, ruta ? `${ruta}/${titulo}` : titulo]);
+      else if (/document/.test(href)) out.push({ id: eid, titulo: titulo.trim(), carpeta: ruta, modificado: mod.trim() });
+    }
+  }
+  return out;
+}
+function parsearTranscripcion(txt) {
+  const lineas = String(txt || "").replace(/^﻿/, "").split(/\r?\n/);
+  const cab = {};
+  const segmentos = [];
+  for (const l0 of lineas) {
+    const l = l0.trim();
+    if (!l) continue;
+    const s = l.match(/^\[(\d{1,2}:\d{2}:\d{2})(?:\s*-\s*\d{1,2}:\d{2}:\d{2})?\]\s*([^:]{1,90}):\s*(.*)$/);
+    if (s) {
+      segmentos.push({ segundos: aSeg(s[1]), orador: s[2].trim(), texto: s[3].trim() });
+      continue;
+    }
+    const c = !segmentos.length && l.match(/^(Corporaci[oó]n|Comisi[oó]n|Fecha|Video|Enlace|Duraci[oó]n|Tipo):\s*(.+)$/i);
+    if (c) {
+      cab[c[1].toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")] = c[2].trim();
+      continue;
+    }
+    if (segmentos.length) segmentos[segmentos.length - 1].texto += ` ${l}`;
+  }
+  const fecha = (cab.fecha || "").match(/\d{4}-\d{2}-\d{2}/)?.[0] || "";
+  const url = cab.video || cab.enlace || "";
+  const videoId = url.match(/(?:v=|youtu\.be\/|\/live\/)([\w-]{11})/)?.[1] || "";
+  const camara = /senado/i.test(cab.corporacion || "") ? "Senado" : /c[aá]mara|diputad/i.test(cab.corporacion || "") ? "C\xE1mara" : "";
+  return { comision: cab.comision || "", fecha, camara, videoId, url, literal: /literal/i.test(cab.tipo || ""), segmentos };
+}
+async function sesionDelRegistro(camara, comision, fecha) {
+  const filas = await consultar({ from: [{ collectionId: "registro_sesiones" }], where: { fieldFilter: { field: { fieldPath: "fecha" }, op: "EQUAL", value: { stringValue: fecha } } }, limit: 300 });
+  const ses = unirSesionesLeidas(filas.map((f) => combinarSesion(f.id, f.datos))).filter((x) => !camara || x.camara === camara);
+  const q = norm7(comision).split(" ").filter((w) => w.length > 3);
+  const puntaje = (x) => {
+    const n = norm7(x.comisionNombre);
+    return q.filter((w) => n.includes(w)).length / Math.max(1, q.length);
+  };
+  const mejor = ses.map((x) => ({ x, p: puntaje(x) })).filter((y) => y.p >= 0.6).sort((a, b) => b.p - a.p);
+  return mejor.length && (mejor.length === 1 || mejor[0].p > mejor[1].p) ? mejor[0].x : null;
+}
+async function leerEstado() {
+  const d = await leerDoc(ESTADO);
+  try {
+    return JSON.parse(d?.docs || "{}");
+  } catch {
+    return {};
+  }
+}
+async function guardarEstado(id, e) {
+  const todos = await leerEstado();
+  todos[id] = e;
+  await escribirDoc(ESTADO, { docs: JSON.stringify(todos), actualizado: (/* @__PURE__ */ new Date()).toISOString() });
+}
+async function procesarDocumento(doc) {
+  const en = (/* @__PURE__ */ new Date()).toISOString();
+  const r = await fetch(`https://docs.google.com/document/d/${encodeURIComponent(doc.id)}/export?format=txt`, { headers: UA2, signal: AbortSignal.timeout(3e4) });
+  if (!r.ok) {
+    const e2 = { estado: "error", detalle: `Drive respondi\xF3 HTTP ${r.status}`, en };
+    await guardarEstado(doc.id, e2);
+    return e2;
+  }
+  const t = parsearTranscripcion(await r.text());
+  if (!t.fecha || !t.comision || t.segmentos.length < 5) {
+    const e2 = { estado: "formato", detalle: "No sigue el formato acordado (encabezado con Comisi\xF3n y Fecha, y l\xEDneas [HH:MM:SS] Nombre: texto).", en };
+    await guardarEstado(doc.id, e2);
+    return e2;
+  }
+  const ses = await sesionDelRegistro(t.camara, t.comision, t.fecha);
+  if (!ses) {
+    const e2 = { estado: "sin_sesion", detalle: `No hay una sesi\xF3n de "${t.comision}" el ${t.fecha} en el registro oficial.`, fecha: t.fecha, comision: t.comision, camara: t.camara, en };
+    await guardarEstado(doc.id, e2);
+    return e2;
+  }
+  const videoId = t.videoId || `drive-${doc.id.slice(0, 20)}`;
+  const tabla = (ses.puntos || []).map((p) => String(p.texto || "")).filter(Boolean);
+  const boletines = Array.from(/* @__PURE__ */ new Set([...ses.boletines || []]));
+  const base = { videoId, comision: ses.comisionNombre, comisionId: ses.comisionId || "", fecha: ses.fecha, tabla, boletines, fuente: "externa", fuenteDetalle: "Transcripci\xF3n externa (Google Drive), no revisada", docDrive: `https://docs.google.com/document/d/${doc.id}`, updatedAt: en };
+  await escribirDoc(`analisis_videos_sesion/${videoId}__t`, { ...base, tipo: "transcripcion", completo: true, partes: [{ parte: 0, disponible: true, segmentos: t.segmentos }] });
+  const { generarInformeSesionSoloOpenAI: generarInformeSesionSoloOpenAI2 } = await Promise.resolve().then(() => (init_informeSesionService(), informeSesionService_exports));
+  const inf = await generarInformeSesionSoloOpenAI2({ segmentos: t.segmentos, tabla, boletines, comision: ses.comisionNombre, fecha: ses.fecha, parcial: false });
+  if (inf.disponible === false) {
+    const e2 = { estado: "error", detalle: `Transcripci\xF3n guardada, pero el informe no se pudo redactar: ${inf.motivo}`, videoId, sesionId: ses.id, fecha: ses.fecha, comision: ses.comisionNombre, camara: ses.camara, en };
+    await guardarEstado(doc.id, e2);
+    return e2;
+  }
+  await escribirDoc(`analisis_videos_sesion/${videoId}__i`, { ...base, tipo: "informe", informe: { ...inf.informe, fuenteTranscripcion: "externa" } });
+  await escribirDoc(`cola_transcripcion/${ses.id}`, { id: ses.id, estado: "informe_listo", camara: ses.camara, comision: ses.comisionNombre, comisionId: ses.comisionId || "", fecha: ses.fecha, videoId, boletines, tabla, fuente: "externa", intentos: 0, error: "", actualizado: en });
+  const pend = await leerDoc("cola_transcripcion/_historial_pendiente").catch(() => null);
+  await escribirDoc("cola_transcripcion/_historial_pendiente", { boletines: Array.from(/* @__PURE__ */ new Set([...pend?.boletines || [], ...boletines])) }).catch(() => void 0);
+  const e = { estado: "listo", videoId, sesionId: ses.id, fecha: ses.fecha, comision: ses.comisionNombre, camara: ses.camara, en };
+  await guardarEstado(doc.id, e);
+  return e;
+}
+async function procesarSiguiente() {
+  const [docs, estado] = await Promise.all([listarDrive(), leerEstado()]);
+  const pendientes = docs.filter((d) => {
+    const e = estado[d.id];
+    return !e || e.estado === "error" && Date.now() - Date.parse(e.en) > 36e5;
+  }).sort((a, b) => b.titulo.localeCompare(a.titulo));
+  if (!pendientes.length) return { quedan: 0, total: docs.length };
+  const doc = pendientes[0];
+  const resultado = await procesarDocumento(doc);
+  return { hecho: { ...doc, resultado }, quedan: pendientes.length - 1, total: docs.length };
+}
+var CARPETA_DRIVE, ESTADO, UA2, aSeg, norm7;
+var init_transcripcionExternaService = __esm({
+  "server/services/transcripcionExternaService.ts"() {
+    init_firestoreRest();
+    init_registroSesionesService();
+    CARPETA_DRIVE = process.env.DRIVE_TRANSCRIPCIONES_ID || "1nkJzqZaod8qE8Xi_PiDNEzmJbY5jQ09p";
+    ESTADO = "registro_indice/drive_externo";
+    UA2 = { "User-Agent": "Mozilla/5.0 (compatible; LegislacionPP/1.0)" };
+    aSeg = (hms) => {
+      const [h, m, s] = hms.split(":").map(Number);
+      return h * 3600 + m * 60 + s;
+    };
+    norm7 = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\b(comision|especial|de|del|la|las|los|el|y|e|pm|am)\b/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
   }
 });
 
@@ -18055,18 +18206,18 @@ async function fetchTextoFuenteConProveniencia(url, query) {
 }
 async function fetchTextoFuente(url, query) {
   if (!urlPermitida(url)) return null;
-  const UA2 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
+  const UA3 = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36";
   try {
     let html = null;
     const eur = url.match(/eur-lex\.europa\.eu\/legal-content\/([A-Za-z]{2})\/[^?]*\?uri=CELEX(?:%3A|:)(\w+)/i);
     if (eur) {
       html = await descargarHtmlDecodificado(
         `https://publications.europa.eu/resource/celex/${eur[2]}`,
-        { "User-Agent": UA2, Accept: "application/xhtml+xml, text/html", "Accept-Language": IDIOMA_CELLAR2[eur[1].toUpperCase()] || "eng" },
+        { "User-Agent": UA3, Accept: "application/xhtml+xml, text/html", "Accept-Language": IDIOMA_CELLAR2[eur[1].toUpperCase()] || "eng" },
         2e4
       );
     } else {
-      html = await descargarHtmlDecodificado(url, { "User-Agent": UA2, Accept: "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "es,en;q=0.8" }, 12e3);
+      html = await descargarHtmlDecodificado(url, { "User-Agent": UA3, Accept: "text/html,application/xhtml+xml,*/*;q=0.8", "Accept-Language": "es,en;q=0.8" }, 12e3);
     }
     if (!html) return null;
     let texto = htmlATextoLegible(html);
@@ -21265,6 +21416,23 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
     res.json({ ok: true, proyectos: filas.length, eventos });
   } catch (err) {
     res.status(500).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+apiRouter.get("/transcripcion/externa/estado", async (_req, res) => {
+  try {
+    const { listarDrive: listarDrive2, leerEstado: leerEstado2 } = await Promise.resolve().then(() => (init_transcripcionExternaService(), transcripcionExternaService_exports));
+    const [docs, estado] = await Promise.all([listarDrive2(), leerEstado2().catch(() => ({}))]);
+    res.json({ docs: docs.map((d) => ({ ...d, ...estado[d.id] })) });
+  } catch (err) {
+    res.status(500).json({ docs: [], error: err?.message || String(err) });
+  }
+});
+apiRouter.post("/transcripcion/externa/procesar", async (_req, res) => {
+  try {
+    const { procesarSiguiente: procesarSiguiente2 } = await Promise.resolve().then(() => (init_transcripcionExternaService(), transcripcionExternaService_exports));
+    res.json(await procesarSiguiente2());
+  } catch (err) {
+    res.status(500).json({ error: err?.message || String(err) });
   }
 });
 apiRouter.get("/salud-fuentes", async (_req, res) => {

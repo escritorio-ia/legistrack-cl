@@ -74,6 +74,8 @@ export interface InformeSesion {
   generado?: string;
   /** "acta": redactado desde el acta oficial de la sesión (sin transcripción ni minutos). */
   fuenteInforme?: "transcripcion" | "acta";
+  /** "externa": transcripción hecha fuera de la app (Google Drive), no revisada. */
+  fuenteTranscripcion?: "propia" | "externa";
 }
 
 export function formatoMinutoInforme(seg: number | null): string {
@@ -230,6 +232,7 @@ export function normalizarInforme(inf: any): InformeSesion {
     compromisos: lista(inf?.compromisos), pendientes: lista(inf?.pendientes),
     parcial: !!inf?.parcial, descartados: Number(inf?.descartados) || 0, modelo: inf?.modelo, generado: inf?.generado,
     fuenteInforme: inf?.fuenteInforme === "acta" ? "acta" : "transcripcion",
+    fuenteTranscripcion: inf?.fuenteTranscripcion === "externa" ? "externa" : "propia",
   };
 }
 
