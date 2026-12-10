@@ -13,8 +13,24 @@ const porTiempo = (fuente: string, ultima: string | null, maxHoras: number, deta
   return { fuente, ultima, estado: h === Infinity ? "falla" : h > maxHoras * 3 ? "falla" : h > maxHoras ? "atrasada" : "ok", detalle: `${detalle} · último envío ${txtHoras(h)}`, accion: h > maxHoras ? accion : undefined };
 };
 
+let memoria: { en: number; datos: { generado: string; fuentes: EstadoFuente[] } } | null = null;
 export async function saludFuentes(): Promise<{ generado: string; fuentes: EstadoFuente[] }> {
+  if (memoria && Date.now() - memoria.en < 10 * 60 * 1000) return memoria.datos;
+  const datos = await calcular();
+  memoria = { en: Date.now(), datos };
+  return datos;
+}
+
+async function calcular(): Promise<{ generado: string; fuentes: EstadoFuente[] }> {
   const out: EstadoFuente[] = [];
+  // Si la base no responde, eso es lo primero que hay que saber (si no, todo parecería "nunca llegó").
+  try { await leerDoc("fichas_proyecto_indice/estado"); }
+  catch (e: any) {
+    const cuota = /HTTP 429/.test(String(e?.message || e));
+    return { generado: new Date().toISOString(), fuentes: [{ fuente: "Base de datos (Firestore)", estado: "falla", ultima: null,
+      detalle: cuota ? "Cuota diaria gratuita de lecturas agotada: la app no puede leer datos hasta que se renueve (madrugada)." : `No responde: ${String(e?.message || e).slice(0, 120)}`,
+      accion: cuota ? "Activar el plan Blaze (pago por uso) en Firebase para que no se corte." : "Reintentar en unos minutos." }] };
+  }
   const reloj = "Revise que el navegador con la extensión esté abierto y la extensión activa (chrome://extensions).";
 
   const [indice, listas, inv] = await Promise.all([

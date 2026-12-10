@@ -20,7 +20,9 @@ export function boletinNormal(b: string): string {
 
 type Indice = { mapa: Record<string, string>; solicitudes: string[]; fallidos: Record<string, string> };
 async function leerIndice(): Promise<Indice> {
-  const d: any = await leerDoc(INDICE).catch(() => null);
+  // Si la lectura falla (p. ej. cuota de Firestore agotada) se lanza el error: devolver un índice vacío haría que
+  // la siguiente escritura borrara el bueno.
+  const d: any = await leerDoc(INDICE);
   const json = (t: any, def: any) => { try { return t ? JSON.parse(t) : def; } catch { return def; } };
   return { mapa: json(d?.mapa, {}), solicitudes: json(d?.solicitudes, []), fallidos: json(d?.fallidos, {}) };
 }
@@ -40,8 +42,8 @@ export async function fichaGuardada(boletin: string): Promise<{ proyecto: Proyec
 export async function solicitarFicha(boletin: string): Promise<void> {
   const b = boletinNormal(boletin);
   if (!b) return;
-  const i = await leerIndice();
-  if (i.solicitudes.includes(b)) return;
+  const i = await leerIndice().catch(() => null);
+  if (!i || i.solicitudes.includes(b)) return;
   const f = i.mapa[b];
   if (f && Date.now() - Date.parse(f) < 86400000) return;
   i.solicitudes.unshift(b);
@@ -51,20 +53,14 @@ export async function solicitarFicha(boletin: string): Promise<void> {
 /** Boletines a pedir: primero los solicitados desde la app, luego los tratados en comisión desde el inicio del período (más recientes primero). */
 export async function boletinesPendientes(n = 60): Promise<{ boletines: string[]; conFicha: number; candidatos: number }> {
   const i = await leerIndice();
-  const filas = await consultar({
-    from: [{ collectionId: "registro_sesiones" }],
-    select: { fields: [{ fieldPath: "boletines" }, { fieldPath: "fecha" }] },
-    where: { fieldFilter: { field: { fieldPath: "fecha" }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: INICIO_PERIODO } } },
-    limit: 6000,
-  }).catch(() => []);
-  const ultima = new Map<string, string>();
-  for (const f of filas) {
-    const d: any = camposAObjeto(f.datos);
-    for (const x of Array.isArray(d.boletines) ? d.boletines : []) {
-      const b = boletinNormal(x);
-      if (b && String(d.fecha || "") > (ultima.get(b) || "")) ultima.set(b, String(d.fecha || ""));
-    }
+  if (!Object.keys(i.mapa).length) {
+    // Índice vacío (o perdido): se rehace desde las fichas guardadas, para no volver a pedirlas todas.
+    const filas = await consultar({ from: [{ collectionId: "fichas_proyecto" }], select: { fields: [{ fieldPath: "actualizado" }] }, limit: 20000 });
+    for (const f of filas) { const a = String(camposAObjeto(f.datos).actualizado || ""); if (a) i.mapa[f.id] = a; }
+    if (Object.keys(i.mapa).length) await guardarIndice(i);
   }
+  // Mismo cálculo (y misma caché) que "última sesión": evita leer el registro completo en cada pedido.
+  const ultima = await actividadReciente(true);
   const delRegistro = Array.from(ultima.entries()).sort((a, b) => b[1].localeCompare(a[1])).map(([b]) => b);
   // Una ficha que el Senado no entregó se vuelve a intentar a los 3 días (no tapa la fila).
   const vencida = (b: string, dias: number) => { const f = i.mapa[b], x = i.fallidos[b]; if (x && Date.now() - Date.parse(x) < 3 * 86400000) return false; return !f || Date.now() - Date.parse(f) > dias * 86400000; };
@@ -78,7 +74,7 @@ let cacheResumen: { en: number; mapa: Map<string, Record<string, string>> } | nu
 
 /** Estado, etapa, urgencia, autores y comisión de todas las fichas guardadas (para el listado y sus filtros). */
 export async function resumenesFichas(): Promise<Map<string, Record<string, string>>> {
-  if (cacheResumen && Date.now() - cacheResumen.en < 10 * 60 * 1000) return cacheResumen.mapa;
+  if (cacheResumen && Date.now() - cacheResumen.en < 30 * 60 * 1000) return cacheResumen.mapa;
   const filas = await consultar({ from: [{ collectionId: "fichas_proyecto" }], select: { fields: [...CAMPOS, "actualizado"].map((f) => ({ fieldPath: f })) }, limit: 20000 }).catch(() => null);
   if (!filas) return cacheResumen?.mapa || new Map();
   const mapa = new Map<string, Record<string, string>>();
@@ -118,10 +114,11 @@ export async function importarFicha(boletin: string, xml: string): Promise<{ ok:
   return { ok: true, cambio };
 }
 
-let cacheActividad: { en: number; mapa: Map<string, string> } | null = null;
-/** Última sesión de comisión ya realizada (registro oficial) por boletín, desde el inicio del período. */
-export async function actividadReciente(): Promise<Map<string, string>> {
-  if (cacheActividad && Date.now() - cacheActividad.en < 10 * 60 * 1000) return cacheActividad.mapa;
+let cacheActividad: { en: number; mapa: Map<string, string>; conFuturas: Map<string, string> } | null = null;
+/** Última sesión de comisión ya realizada (registro oficial) por boletín, desde el inicio del período.
+ *  Con `conFuturas` incluye también las citadas a futuro. Se guarda 30 minutos para no gastar lecturas. */
+export async function actividadReciente(conFuturas = false): Promise<Map<string, string>> {
+  if (cacheActividad && Date.now() - cacheActividad.en < 30 * 60 * 1000) return conFuturas ? cacheActividad.conFuturas : cacheActividad.mapa;
   const d = new Date(); const hoy = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const filas = await consultar({
     from: [{ collectionId: "registro_sesiones" }],
@@ -129,16 +126,21 @@ export async function actividadReciente(): Promise<Map<string, string>> {
     where: { fieldFilter: { field: { fieldPath: "fecha" }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: INICIO_PERIODO } } },
     limit: 6000,
   }).catch(() => null);
-  if (!filas) return cacheActividad?.mapa || new Map();
-  const mapa = new Map<string, string>();
+  if (!filas) { if (cacheActividad) return conFuturas ? cacheActividad.conFuturas : cacheActividad.mapa; throw new Error("No se pudo leer el registro de sesiones."); }
+  const mapa = new Map<string, string>(), todas = new Map<string, string>();
   for (const f of filas) {
     const x: any = camposAObjeto(f.datos);
     const fecha = String(x.fecha || "");
-    if (!fecha || fecha > hoy) continue;
-    for (const b0 of Array.isArray(x.boletines) ? x.boletines : []) { const b = boletinNormal(b0); if (b && fecha > (mapa.get(b) || "")) mapa.set(b, fecha); }
+    if (!fecha) continue;
+    for (const b0 of Array.isArray(x.boletines) ? x.boletines : []) {
+      const b = boletinNormal(b0);
+      if (!b) continue;
+      if (fecha > (todas.get(b) || "")) todas.set(b, fecha);
+      if (fecha <= hoy && fecha > (mapa.get(b) || "")) mapa.set(b, fecha);
+    }
   }
-  cacheActividad = { en: Date.now(), mapa };
-  return mapa;
+  cacheActividad = { en: Date.now(), mapa, conFuturas: todas };
+  return conFuturas ? todas : mapa;
 }
 
 /** Fase oficial a partir de la etapa y subetapa de la ficha del Senado (texto oficial, sin suponer). */

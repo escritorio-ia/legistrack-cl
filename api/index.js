@@ -13189,7 +13189,7 @@ function boletinNormal(b) {
   return m ? `${m[1]}-${m[2].padStart(2, "0")}` : "";
 }
 async function leerIndice() {
-  const d = await leerDoc(INDICE2).catch(() => null);
+  const d = await leerDoc(INDICE2);
   const json = (t, def) => {
     try {
       return t ? JSON.parse(t) : def;
@@ -13216,8 +13216,8 @@ async function fichaGuardada(boletin) {
 async function solicitarFicha(boletin) {
   const b = boletinNormal(boletin);
   if (!b) return;
-  const i = await leerIndice();
-  if (i.solicitudes.includes(b)) return;
+  const i = await leerIndice().catch(() => null);
+  if (!i || i.solicitudes.includes(b)) return;
   const f = i.mapa[b];
   if (f && Date.now() - Date.parse(f) < 864e5) return;
   i.solicitudes.unshift(b);
@@ -13225,20 +13225,15 @@ async function solicitarFicha(boletin) {
 }
 async function boletinesPendientes(n = 60) {
   const i = await leerIndice();
-  const filas = await consultar({
-    from: [{ collectionId: "registro_sesiones" }],
-    select: { fields: [{ fieldPath: "boletines" }, { fieldPath: "fecha" }] },
-    where: { fieldFilter: { field: { fieldPath: "fecha" }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: INICIO_PERIODO2 } } },
-    limit: 6e3
-  }).catch(() => []);
-  const ultima2 = /* @__PURE__ */ new Map();
-  for (const f of filas) {
-    const d = camposAObjeto(f.datos);
-    for (const x of Array.isArray(d.boletines) ? d.boletines : []) {
-      const b = boletinNormal(x);
-      if (b && String(d.fecha || "") > (ultima2.get(b) || "")) ultima2.set(b, String(d.fecha || ""));
+  if (!Object.keys(i.mapa).length) {
+    const filas = await consultar({ from: [{ collectionId: "fichas_proyecto" }], select: { fields: [{ fieldPath: "actualizado" }] }, limit: 2e4 });
+    for (const f of filas) {
+      const a = String(camposAObjeto(f.datos).actualizado || "");
+      if (a) i.mapa[f.id] = a;
     }
+    if (Object.keys(i.mapa).length) await guardarIndice(i);
   }
+  const ultima2 = await actividadReciente(true);
   const delRegistro = Array.from(ultima2.entries()).sort((a, b) => b[1].localeCompare(a[1])).map(([b]) => b);
   const vencida = (b, dias2) => {
     const f = i.mapa[b], x = i.fallidos[b];
@@ -13249,7 +13244,7 @@ async function boletinesPendientes(n = 60) {
   return { boletines: lista3.slice(0, Math.max(1, Math.min(n, 150))), conFicha: Object.keys(i.mapa).length, candidatos: (/* @__PURE__ */ new Set([...i.solicitudes, ...delRegistro])).size };
 }
 async function resumenesFichas() {
-  if (cacheResumen && Date.now() - cacheResumen.en < 10 * 60 * 1e3) return cacheResumen.mapa;
+  if (cacheResumen && Date.now() - cacheResumen.en < 30 * 60 * 1e3) return cacheResumen.mapa;
   const filas = await consultar({ from: [{ collectionId: "fichas_proyecto" }], select: { fields: [...CAMPOS, "actualizado"].map((f) => ({ fieldPath: f })) }, limit: 2e4 }).catch(() => null);
   if (!filas) return cacheResumen?.mapa || /* @__PURE__ */ new Map();
   const mapa = /* @__PURE__ */ new Map();
@@ -13292,8 +13287,8 @@ async function importarFicha(boletin, xml) {
   await guardarIndice(i);
   return { ok: true, cambio };
 }
-async function actividadReciente() {
-  if (cacheActividad && Date.now() - cacheActividad.en < 10 * 60 * 1e3) return cacheActividad.mapa;
+async function actividadReciente(conFuturas = false) {
+  if (cacheActividad && Date.now() - cacheActividad.en < 30 * 60 * 1e3) return conFuturas ? cacheActividad.conFuturas : cacheActividad.mapa;
   const d = /* @__PURE__ */ new Date();
   const hoy2 = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const filas = await consultar({
@@ -13302,19 +13297,24 @@ async function actividadReciente() {
     where: { fieldFilter: { field: { fieldPath: "fecha" }, op: "GREATER_THAN_OR_EQUAL", value: { stringValue: INICIO_PERIODO2 } } },
     limit: 6e3
   }).catch(() => null);
-  if (!filas) return cacheActividad?.mapa || /* @__PURE__ */ new Map();
-  const mapa = /* @__PURE__ */ new Map();
+  if (!filas) {
+    if (cacheActividad) return conFuturas ? cacheActividad.conFuturas : cacheActividad.mapa;
+    throw new Error("No se pudo leer el registro de sesiones.");
+  }
+  const mapa = /* @__PURE__ */ new Map(), todas = /* @__PURE__ */ new Map();
   for (const f of filas) {
     const x = camposAObjeto(f.datos);
     const fecha = String(x.fecha || "");
-    if (!fecha || fecha > hoy2) continue;
+    if (!fecha) continue;
     for (const b0 of Array.isArray(x.boletines) ? x.boletines : []) {
       const b = boletinNormal(b0);
-      if (b && fecha > (mapa.get(b) || "")) mapa.set(b, fecha);
+      if (!b) continue;
+      if (fecha > (todas.get(b) || "")) todas.set(b, fecha);
+      if (fecha <= hoy2 && fecha > (mapa.get(b) || "")) mapa.set(b, fecha);
     }
   }
-  cacheActividad = { en: Date.now(), mapa };
-  return mapa;
+  cacheActividad = { en: Date.now(), mapa, conFuturas: todas };
+  return conFuturas ? todas : mapa;
 }
 function faseOficial(etapa, subetapa) {
   const e = String(etapa || "").toLowerCase(), s = String(subetapa || "").toLowerCase();
@@ -13486,7 +13486,25 @@ __export(saludFuentesService_exports, {
   saludFuentes: () => saludFuentes
 });
 async function saludFuentes() {
+  if (memoria4 && Date.now() - memoria4.en < 10 * 60 * 1e3) return memoria4.datos;
+  const datos = await calcular();
+  memoria4 = { en: Date.now(), datos };
+  return datos;
+}
+async function calcular() {
   const out = [];
+  try {
+    await leerDoc("fichas_proyecto_indice/estado");
+  } catch (e) {
+    const cuota = /HTTP 429/.test(String(e?.message || e));
+    return { generado: (/* @__PURE__ */ new Date()).toISOString(), fuentes: [{
+      fuente: "Base de datos (Firestore)",
+      estado: "falla",
+      ultima: null,
+      detalle: cuota ? "Cuota diaria gratuita de lecturas agotada: la app no puede leer datos hasta que se renueve (madrugada)." : `No responde: ${String(e?.message || e).slice(0, 120)}`,
+      accion: cuota ? "Activar el plan Blaze (pago por uso) en Firebase para que no se corte." : "Reintentar en unos minutos."
+    }] };
+  }
   const reloj = "Revise que el navegador con la extensi\xF3n est\xE9 abierto y la extensi\xF3n activa (chrome://extensions).";
   const [indice, listas, inv] = await Promise.all([
     leerDoc("fichas_proyecto_indice/estado").catch(() => null),
@@ -13523,7 +13541,7 @@ async function saludFuentes() {
   });
   return { generado: (/* @__PURE__ */ new Date()).toISOString(), fuentes: out };
 }
-var horasDesde, txtHoras, porTiempo;
+var horasDesde, txtHoras, porTiempo, memoria4;
 var init_saludFuentesService = __esm({
   "server/services/saludFuentesService.ts"() {
     init_firestoreRest();
@@ -13533,6 +13551,7 @@ var init_saludFuentesService = __esm({
       const h = horasDesde(ultima2);
       return { fuente, ultima: ultima2, estado: h === Infinity ? "falla" : h > maxHoras * 3 ? "falla" : h > maxHoras ? "atrasada" : "ok", detalle: `${detalle} \xB7 \xFAltimo env\xEDo ${txtHoras(h)}`, accion: h > maxHoras ? accion : void 0 };
     };
+    memoria4 = null;
   }
 });
 
