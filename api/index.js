@@ -9828,6 +9828,9 @@ function findPreloadedProyecto(id) {
     if (cleanP === cleanTarget || pNumbersOnly === targetNumbersOnly) {
       return p;
     }
+    if (!/-/.test(id) && p.id.split("-")[0].replace(/[^0-9]/g, "") === targetNumbersOnly) {
+      return p;
+    }
   }
   return null;
 }
@@ -9835,13 +9838,13 @@ function formatBulletinNumber(raw) {
   const clean = raw.replace(/[^0-9\-]/g, "");
   const parts = clean.split("-");
   const baseNum = parts[0];
-  const suffix = parts[1] || "07";
+  const suffix = parts[1] || "";
   let formattedBase = baseNum;
   if (baseNum.length > 3) {
     formattedBase = `${baseNum.slice(0, -3)}.${baseNum.slice(-3)}`;
   }
-  const formatted = `${formattedBase}-${suffix.padStart(2, "0")}`;
-  return { formatted, baseNum, suffix: suffix.padStart(2, "0") };
+  const formatted = suffix ? `${formattedBase}-${suffix.padStart(2, "0")}` : formattedBase;
+  return { formatted, baseNum, suffix: suffix ? suffix.padStart(2, "0") : "" };
 }
 function generateDynamicProyecto(id) {
   const { formatted, baseNum } = formatBulletinNumber(id);

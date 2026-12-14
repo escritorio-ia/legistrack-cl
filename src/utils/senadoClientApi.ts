@@ -209,7 +209,7 @@ export async function fetchLiveSenateProject(query: string): Promise<Proyecto | 
 
   // v2: la versión anterior guardaba fichas sin vencimiento (y con datos supuestos);
   // se cambia la clave para descartarlas y ahora vencen a los 30 minutos.
-  const cacheKey = `senado_live_proy_v4_${digits}`;
+  const cacheKey = `senado_live_proy_v5_${digits}`;
   const cacheTsKey = `${cacheKey}_ts`;
   const cached = localStorage.getItem(cacheKey);
   const cachedTs = Number(localStorage.getItem(cacheTsKey) || 0);
@@ -228,10 +228,12 @@ export async function fetchLiveSenateProject(query: string): Promise<Proyecto | 
 
   // 1. Try local Express backend API
   try {
-    const res = await fetch(`/api/proyecto/${digits}`, { signal: AbortSignal.timeout(9000) });
+    const pedido = /^\s*[\d.]+-\d{1,2}\s*$/.test(query) ? query.replace(/\./g, "").trim() : digits;
+    const res = await fetch(`/api/proyecto/${encodeURIComponent(pedido)}`, { signal: AbortSignal.timeout(9000) });
     if (res.ok) {
       const data = await res.json();
-      if (data && data.id && data.titulo && !data.titulo.includes("Asociada al Boletín") && data.estado !== "Sin información") {
+      // Una ficha "vacía" (solo el número como título) no reemplaza a la que ya se tiene.
+      if (data && data.id && data.titulo && !data.titulo.includes("Asociada al Boletín") && !/^Bolet[ií]n N°/i.test(data.titulo) && data.estado !== "Sin información") {
         guardar(data);
         return data;
       }
