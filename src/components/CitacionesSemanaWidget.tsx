@@ -95,7 +95,8 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
   const [soloMias, setSoloMias] = useState(false);
   const [busqueda, setBusqueda] = useState("");
   const [abiertas, setAbiertas] = useState<Record<string, boolean>>({});
-  const [diasVisibles, setDiasVisibles] = useState(3);
+  const [diasVisibles, setDiasVisibles] = useState(1);
+  const [todasDestacadas, setTodasDestacadas] = useState(false);
   const [bloquesAbiertos, setBloquesAbiertos] = useState<Record<string, boolean>>({});
   const [urgencias, setUrgencias] = useState<Record<string, string>>({});
 
@@ -187,14 +188,14 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
                 return (
                   <div key={c.id + destacada} className="bg-white">
                     <button type="button" onClick={() => setAbiertas(p => ({ ...p, [c.id]: !abierta }))}
-                      className="w-full text-left px-3 py-2.5 flex items-start gap-3 hover:bg-slate-50 cursor-pointer">
+                      className="w-full text-left px-3 py-2 flex items-start gap-3 hover:bg-slate-50 cursor-pointer">
                       <span className="text-[11px] font-mono font-bold text-slate-700 w-[86px] shrink-0 pt-0.5 flex items-center gap-1"><Clock className="w-3 h-3 text-slate-400" />{c.hora || "—"}</span>
                       <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded shrink-0 mt-0.5 ${c.camara === "Senado" ? "bg-blue-100 text-blue-800" : "bg-rose-100 text-rose-800"}`}>{c.camara === "Senado" ? "Senado" : "Cámara"}</span>
                       <span className="flex-1 min-w-0">
-                        <span className="block text-xs font-bold text-slate-900">{c.comision}{(() => { const m = destacada || motivoDestacada(c); return m && /^Urgencia/.test(m) ? <span className="ml-1.5 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">{m.replace(/ \(.*$/, "")}</span> : null; })()}</span>
+                        <span className="block text-xs font-bold text-slate-900">{c.comision}{(() => { const m = destacada || motivoDestacada(c); return m && /^Urgencia/.test(m) && !destacada ? <span className="ml-1.5 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">{m.replace(/ \(.*$/, "")}</span> : null; })()}</span>
                         {destacada && <span className="block text-[10.5px] font-semibold text-amber-800">{destacada}{c.fecha && new Date(c.fecha).setHours(0, 0, 0, 0) !== hoy ? ` · ${etiquetaDia(c.fecha)}` : ""}</span>}
-                        <span className={`block text-[11px] text-slate-600 ${abierta ? "" : "line-clamp-1"}`}>{c.materia || "Materia no informada"}</span>
-                        {c.boletines.length > 0 && (
+                        <span className="block text-[11px] text-slate-600" style={abierta ? undefined : { display: "-webkit-box", WebkitLineClamp: 1, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{c.materia || "Materia no informada"}</span>
+                        {abierta && c.boletines.length > 0 && (
                           <span className="flex flex-wrap gap-1 mt-1">
                             {c.boletines.slice(0, 4).map(b => <span key={b} className="text-[10px] font-mono bg-slate-100 text-slate-700 px-1.5 py-0.5 rounded">{b}</span>)}
                           </span>
@@ -248,8 +249,8 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
 
       {/* Filtros */}
       <div className="flex flex-wrap items-center gap-2">
-        <button className={chip(alcance === "proximas")} onClick={() => { setAlcance("proximas"); setDiasVisibles(3); }}>Próximas</button>
-        <button className={chip(alcance === "anteriores")} onClick={() => { setAlcance("anteriores"); setDiasVisibles(3); }}>Anteriores</button>
+        <button className={chip(alcance === "proximas")} onClick={() => { setAlcance("proximas"); setDiasVisibles(1); }}>Próximas</button>
+        <button className={chip(alcance === "anteriores")} onClick={() => { setAlcance("anteriores"); setDiasVisibles(1); }}>Anteriores</button>
         <span className="w-px h-5 bg-slate-200 mx-1" />
         <button className={chip(camara === "todas")} onClick={() => setCamara("todas")}>Ambas</button>
         <button className={chip(camara === "Cámara")} onClick={() => setCamara("Cámara")}>Cámara ({cuenta("Cámara")})</button>
@@ -278,7 +279,8 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
       {destacadas.length > 0 && (
         <div className="border border-amber-200 bg-amber-50/40 rounded-xl overflow-hidden">
           <p className="text-[11px] font-black uppercase tracking-wider text-amber-800 px-3 pt-2.5 pb-1 flex items-center gap-1.5"><Star className="w-3.5 h-3.5" /> Destacadas · {destacadas.length}</p>
-          <div className="divide-y divide-amber-100">{destacadas.map((c) => filaCita(c, motivoDestacada(c)))}</div>
+          <div className="divide-y divide-amber-100">{(todasDestacadas ? destacadas : destacadas.slice(0, 3)).map((c) => filaCita(c, motivoDestacada(c)))}</div>
+          {destacadas.length > 3 && <button onClick={() => setTodasDestacadas(!todasDestacadas)} className="w-full text-[11px] font-bold text-amber-800 py-1.5 hover:underline cursor-pointer">{todasDestacadas ? "ver menos" : `ver las ${destacadas.length}`}</button>}
         </div>
       )}
 
@@ -294,7 +296,7 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
                 const items = g.items.filter((c) => bloqueDe(c.minutos) === bl);
                 if (!items.length) return null;
                 const clave = `${g.clave}|${bl}`;
-                const abierto = bloquesAbiertos[clave] ?? (bl === actual || (g.items.length <= 6));
+                const abierto = bloquesAbiertos[clave] ?? (bl === actual || (!actual && g.items.length <= 4));
                 return (
                   <div key={bl} className="border border-slate-200 rounded-xl overflow-hidden">
                     <button type="button" onClick={() => setBloquesAbiertos((p) => ({ ...p, [clave]: !abierto }))} aria-expanded={abierto}
@@ -314,8 +316,8 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
       </div>
 
       {porDia.length > diasVisibles && (
-        <button onClick={() => setDiasVisibles(n => n + 3)} className="w-full text-xs font-bold text-blue-700 hover:underline cursor-pointer">
-          Ver más días ({porDia.length - diasVisibles} restantes)
+        <button onClick={() => setDiasVisibles(n => n + 1)} className="w-full text-xs font-bold text-blue-700 hover:underline cursor-pointer">
+          Ver {porDia[diasVisibles]?.etiqueta || "más días"} ({porDia[diasVisibles]?.items.length ?? 0} sesiones){porDia.length - diasVisibles > 1 ? ` · quedan ${porDia.length - diasVisibles} días` : ""}
         </button>
       )}
     </div>

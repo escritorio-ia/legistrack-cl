@@ -39,23 +39,35 @@ export default function EscritorioHubView({ setView, setSelectedProyectoId, setS
   const dias = (iso?: string) => (iso ? (Date.now() - Date.parse(iso)) / 86400000 : Infinity);
   const camaraAtrasada = cifras && dias(cifras.camaraLeida) > 2;
   const fechaCorta = (iso?: string) => (iso ? new Date(iso).toLocaleString("es-CL", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "nunca");
-  const Cifra = ({ t, v, d }: { t: string; v: React.ReactNode; d: string }) => (
-    <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3"><p className="text-xs text-slate-500">{t}</p><p className="text-2xl font-bold text-slate-900 leading-tight">{v}</p><p className="text-xs text-slate-500">{d}</p></div>
-  );
 
   return (
     <div className="max-w-[1280px] mx-auto w-full px-3 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5" id="hub-suite-root">
-      <header>
-        <h1 className="text-2xl sm:text-3xl font-bold text-[#0b3a6e]">Hoy en el Congreso</h1>
-        <p className="text-sm text-slate-500">{fechaLarga(new Date())}</p>
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
-          <Cifra t="Sesiones hoy" v={cifras ? cifras.hoyC + cifras.hoyS : "…"} d={cifras ? `${cifras.hoyC} Cámara · ${cifras.hoyS} Senado` : "cargando"} />
-          <Cifra t="Citaciones publicadas" v={cifras ? cifras.semana : "…"} d="semana en curso y próxima" />
-          <Cifra t="Proyectos que sigues" v={followedProys.length} d={alertas === null ? "…" : alertas.length ? `${alertas.length} alerta(s)` : "sin alertas nuevas"} />
-          <Cifra t="Fichas oficiales" v={fichas ?? "…"} d="proyectos con tramitación del Senado" />
+      <header className="relative rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-white p-5 sm:p-8 overflow-hidden shadow-2xl border border-slate-800">
+        <div className="absolute -top-24 -right-24 w-80 h-80 bg-blue-600/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-24 -left-24 w-80 h-80 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="relative z-10 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <span className="px-3 py-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500 text-white rounded-full text-[11px] font-black tracking-wider uppercase inline-flex items-center gap-1.5 shadow-md">Escritorio++</span>
+            <h1 className="text-2xl sm:text-4xl font-black tracking-tight leading-tight mt-2">Hoy en el <span className="bg-gradient-to-r from-blue-400 via-indigo-300 to-emerald-400 bg-clip-text text-transparent">Congreso</span></h1>
+            <p className="text-sm text-slate-300">{fechaLarga(new Date())}</p>
+          </div>
+        </div>
+        <div className="relative z-10 grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 mt-5 pt-5 border-t border-slate-800/80">
+          {[
+            { t: "Sesiones hoy", v: cifras ? cifras.hoyC + cifras.hoyS : "…", d: cifras ? `${cifras.hoyC} Cámara · ${cifras.hoyS} Senado` : "cargando", c: "text-white" },
+            { t: "Citaciones publicadas", v: cifras ? cifras.semana : "…", d: "semana en curso y próxima", c: "text-blue-400" },
+            { t: "Proyectos que sigues", v: followedProys.length, d: alertas === null ? "…" : alertas.length ? `${alertas.length} alerta(s)` : "sin alertas nuevas", c: "text-emerald-400" },
+            { t: "Fichas oficiales", v: fichas ?? "…", d: "con tramitación del Senado", c: "text-amber-400" },
+          ].map((x) => (
+            <div key={x.t} className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-3 sm:p-4">
+              <span className="text-[10px] uppercase text-slate-400 font-bold block">{x.t}</span>
+              <span className={`text-xl sm:text-2xl font-black block mt-0.5 ${x.c}`}>{x.v}</span>
+              <span className="text-[11px] text-slate-400 block">{x.d}</span>
+            </div>
+          ))}
         </div>
         {camaraAtrasada && (
-          <p className="mt-3 text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3 py-2 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+          <p className="relative z-10 mt-4 text-sm bg-amber-400/10 border border-amber-400/40 text-amber-200 rounded-xl px-3 py-2 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
             <span>Las citaciones de la Cámara se leyeron por última vez el <b>{fechaCorta(cifras!.camaraLeida)}</b>: puede haber cambios no reflejados. Se actualizan al abrir camara.cl con la extensión activa.</span></p>
         )}
       </header>
