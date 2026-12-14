@@ -1,24 +1,7 @@
-import React from "react";
-import {
-  FileText,
-  Globe,
-  TrendingUp,
-  Sparkles,
-  ArrowRight,
-  Building2,
-  Scale,
-  Activity,
-  Zap,
-  CheckCircle2,
-  Calendar,
-  Layers,
-  Search,
-  ShieldCheck,
-  ChevronRight,
-  Radio,
-  FileSpreadsheet
-} from "lucide-react";
+import React, { useEffect, useState } from "react";
+import { Globe, TrendingUp, Scale, AlertTriangle, Bell, Radio } from "lucide-react";
 import CitacionesCamaraWidget from "../components/CitacionesSemanaWidget";
+import MisProyectos from "../components/MisProyectos";
 
 interface EscritorioHubViewProps {
   setView: (view: string) => void;
@@ -29,302 +12,85 @@ interface EscritorioHubViewProps {
   toggleFollowCom?: (comName: string) => void;
 }
 
-export default function EscritorioHubView({
-  setView,
-  setSelectedProyectoId,
-  setSelectedComisionId,
-  followedProys = [],
-  followedComs = [],
-  toggleFollowCom
-}: EscritorioHubViewProps) {
+const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
+const fechaLarga = (d: Date) => `${DIAS[d.getDay()][0].toUpperCase()}${DIAS[d.getDay()].slice(1)} ${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`;
+const esHoy = (f: string) => {
+  const d = new Date(); const dd = String(d.getDate()).padStart(2, "0"), mm = String(d.getMonth() + 1).padStart(2, "0");
+  return f === `${dd}/${mm}/${d.getFullYear()}` || new RegExp(`\\b0?${d.getDate()} DE ${MESES[d.getMonth()].toUpperCase()} DE ${d.getFullYear()}`).test(String(f).toUpperCase());
+};
+
+/** Inicio: el día en el Congreso (sesiones de hoy, destacadas), proyectos seguidos y alertas, con cifras reales. */
+export default function EscritorioHubView({ setView, setSelectedProyectoId, setSelectedComisionId, followedProys = [], followedComs = [], toggleFollowCom }: EscritorioHubViewProps) {
+  const [cifras, setCifras] = useState<{ hoyC: number; hoyS: number; semana: number; camaraLeida?: string; senadoLeida?: string } | null>(null);
+  const [fichas, setFichas] = useState<number | null>(null);
+  const [alertas, setAlertas] = useState<any[] | null>(null);
+
+  useEffect(() => {
+    fetch("/api/comisiones/citaciones").then((r) => r.json()).then((d) => {
+      const cam: any[] = d?.camara?.todas || d?.camara?.citaciones || [], sen: any[] = d?.senado?.citaciones || [];
+      setCifras({ hoyC: cam.filter((c) => esHoy(c.fecha)).length, hoyS: sen.filter((c) => esHoy(c.fecha)).length, semana: cam.length + sen.length, camaraLeida: d?.fuentes?.camara?.actualizado, senadoLeida: d?.fuentes?.senado?.actualizado });
+    }).catch(() => setCifras({ hoyC: 0, hoyS: 0, semana: 0 }));
+    fetch("/api/proyectos/urgencias?boletines=").then((r) => r.json()).then((d) => setFichas(Number(d?.conFicha) || 0)).catch(() => setFichas(null));
+    if (followedProys.length) fetch(`/api/alertas?boletines=${encodeURIComponent(followedProys.join(","))}`).then((r) => r.json()).then((a) => setAlertas(Array.isArray(a) ? a : [])).catch(() => setAlertas([]));
+    else setAlertas([]);
+  }, [followedProys.join(",")]);
+
+  const dias = (iso?: string) => (iso ? (Date.now() - Date.parse(iso)) / 86400000 : Infinity);
+  const camaraAtrasada = cifras && dias(cifras.camaraLeida) > 2;
+  const fechaCorta = (iso?: string) => (iso ? new Date(iso).toLocaleString("es-CL", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "nunca");
+  const Cifra = ({ t, v, d }: { t: string; v: React.ReactNode; d: string }) => (
+    <div className="bg-white border border-slate-200 rounded-2xl px-4 py-3"><p className="text-xs text-slate-500">{t}</p><p className="text-2xl font-bold text-slate-900 leading-tight">{v}</p><p className="text-xs text-slate-500">{d}</p></div>
+  );
+
   return (
-    <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 lg:px-8 py-5 sm:py-8 space-y-6 sm:space-y-10" id="hub-suite-root">
-      
-      {/* Hero Section */}
-      <div className="relative rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-white p-6 sm:p-10 lg:p-12 overflow-hidden shadow-2xl border border-slate-800">
-        
-        {/* Ambient Glows */}
-        <div className="absolute -top-24 -right-24 w-80 sm:w-96 h-80 sm:h-96 bg-blue-600/20 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-24 -left-24 w-80 sm:w-96 h-80 sm:h-96 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 max-w-3xl space-y-3 sm:space-y-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="px-3 py-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500 text-white rounded-full text-xs font-black tracking-wider uppercase flex items-center gap-1.5 shadow-md">
-              <Sparkles className="w-3.5 h-3.5" />
-              SUITE ESCRITORIO++ &bull; 2026
-            </span>
-            <span className="hidden xs:inline-flex items-center gap-1 text-[11px] font-mono text-emerald-400 bg-emerald-950/60 border border-emerald-800/80 px-2.5 py-0.5 rounded-full">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              API CONGRESO ONLINE
-            </span>
-          </div>
-
-          <h1 className="text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-tight text-white">
-            Plataforma Integral de <span className="bg-gradient-to-r from-blue-400 via-indigo-300 to-emerald-400 bg-clip-text text-transparent">Inteligencia Legislativa</span>
-          </h1>
-
-          <p className="text-xs sm:text-sm lg:text-base text-slate-300 leading-relaxed max-w-2xl">
-            Bienvenido a <strong>Escritorio++</strong>. Monitorea trámites parlamentarios de Chile en tiempo real, compara marcos jurídicos de otros países u obtén minutas estadísticas sectoriales asistidas por IA.
-          </p>
+    <div className="max-w-[1280px] mx-auto w-full px-3 sm:px-6 lg:px-8 py-5 sm:py-7 space-y-5" id="hub-suite-root">
+      <header>
+        <h1 className="text-2xl sm:text-3xl font-bold text-[#0b3a6e]">Hoy en el Congreso</h1>
+        <p className="text-sm text-slate-500">{fechaLarga(new Date())}</p>
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mt-4">
+          <Cifra t="Sesiones hoy" v={cifras ? cifras.hoyC + cifras.hoyS : "…"} d={cifras ? `${cifras.hoyC} Cámara · ${cifras.hoyS} Senado` : "cargando"} />
+          <Cifra t="Citaciones publicadas" v={cifras ? cifras.semana : "…"} d="semana en curso y próxima" />
+          <Cifra t="Proyectos que sigues" v={followedProys.length} d={alertas === null ? "…" : alertas.length ? `${alertas.length} alerta(s)` : "sin alertas nuevas"} />
+          <Cifra t="Fichas oficiales" v={fichas ?? "…"} d="proyectos con tramitación del Senado" />
         </div>
+        {camaraAtrasada && (
+          <p className="mt-3 text-sm bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-3 py-2 flex gap-2"><AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <span>Las citaciones de la Cámara se leyeron por última vez el <b>{fechaCorta(cifras!.camaraLeida)}</b>: puede haber cambios no reflejados. Se actualizan al abrir camara.cl con la extensión activa.</span></p>
+        )}
+      </header>
 
-        {/* Global Key Counter Pills */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-4 mt-6 sm:mt-8 pt-6 sm:pt-8 border-t border-slate-800/80 z-10 relative">
-          <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-3 sm:p-4 text-center hover:bg-white/10 transition-colors">
-            <span className="text-[10px] sm:text-2xs uppercase text-slate-400 font-mono font-bold block">Boletines Activos</span>
-            <span className="text-lg sm:text-2xl font-black text-white block mt-0.5">4.820+</span>
-          </div>
-          <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-3 sm:p-4 text-center hover:bg-white/10 transition-colors">
-            <span className="text-[10px] sm:text-2xs uppercase text-slate-400 font-mono font-bold block">Comisiones</span>
-            <span className="text-lg sm:text-2xl font-black text-blue-400 block mt-0.5">52 Mesas</span>
-          </div>
-          <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-3 sm:p-4 text-center hover:bg-white/10 transition-colors">
-            <span className="text-[10px] sm:text-2xs uppercase text-slate-400 font-mono font-bold block">Países Comparados</span>
-            <span className="text-lg sm:text-2xl font-black text-emerald-400 block mt-0.5">27 Países</span>
-          </div>
-          <div className="bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-3 sm:p-4 text-center hover:bg-white/10 transition-colors">
-            <span className="text-[10px] sm:text-2xs uppercase text-slate-400 font-mono font-bold block">Series Históricas</span>
-            <span className="text-lg sm:text-2xl font-black text-amber-400 block mt-0.5">1990–2026</span>
-          </div>
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_360px] gap-5 items-start">
+        <div id="hub-citaciones-widget-section">
+          <CitacionesCamaraWidget setView={setView} setSelectedComisionId={setSelectedComisionId} setSelectedProyectoId={setSelectedProyectoId} followedComs={followedComs} followedProys={followedProys} toggleFollowCom={toggleFollowCom} />
         </div>
-
+        <aside className="space-y-5">
+          {followedProys.length ? <MisProyectos onAbrir={(id) => { setSelectedProyectoId?.(id); setView("proyecto-detail"); }} /> : (
+            <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+              <h2 className="text-sm font-bold text-slate-800 mb-2">Mis proyectos</h2>
+              <p className="text-[13px] text-slate-600 bg-slate-50 rounded-xl p-3">Aún no sigues proyectos. Abre un proyecto y pulsa <b>Seguir</b>: aquí verás dónde está, su última sesión y sus alertas.</p>
+            </section>
+          )}
+          <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-4">
+            <h2 className="text-sm font-bold text-slate-800 mb-2 flex items-center gap-1.5"><Bell className="w-4 h-4 text-blue-600" /> Alertas recientes</h2>
+            {alertas === null ? <p className="text-xs text-slate-500">Cargando…</p> : alertas.length === 0 ? (
+              <p className="text-[13px] text-slate-600 bg-slate-50 rounded-xl p-3">{followedProys.length ? "Sin alertas nuevas para los proyectos que sigues." : "Las alertas salen de los proyectos que sigues."}</p>
+            ) : (
+              <ul className="divide-y divide-slate-100">{alertas.slice(0, 5).map((a: any) => (
+                <li key={a.id} className="py-2 text-[13px]"><button onClick={() => { setSelectedProyectoId?.(a.boletinId); setView("proyecto-detail"); }} className="text-left cursor-pointer hover:underline"><b>{a.titulo}</b></button><p className="text-xs text-slate-500">{a.tiempo || a.fecha}</p></li>
+              ))}</ul>
+            )}
+            {alertas && alertas.length > 5 && <button onClick={() => setView("alertas")} className="mt-1 text-xs font-bold text-blue-700 hover:underline cursor-pointer">Ver todas ({alertas.length}) ›</button>}
+          </section>
+          <button onClick={() => setView("sala")} className="w-full bg-white rounded-2xl border border-slate-200 shadow-sm p-4 text-left hover:bg-slate-50 cursor-pointer flex items-center gap-2"><Radio className="w-4 h-4 text-red-600" /><span className="text-sm font-bold text-slate-800">Sala en vivo</span><span className="text-xs text-slate-500">sesiones y votaciones</span></button>
+        </aside>
       </div>
 
-      {/* Main Suite Product Selector Cards */}
-      <div className="space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
-          <div>
-            <h2 className="text-lg sm:text-xl font-black text-slate-900 tracking-tight">Aplicaciones de la Suite</h2>
-            <p className="text-xs text-slate-500">Selecciona el módulo de trabajo que deseas abrir</p>
-          </div>
-          <span className="text-2xs font-mono font-bold text-slate-500 bg-slate-200/70 px-3 py-1 rounded-full self-start sm:self-auto">
-            3 MÓDULOS DISPONIBLES
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5 sm:gap-6">
-          
-          {/* Card 1: Legislación++ */}
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm hover:shadow-xl hover:border-blue-500 transition-all duration-300 p-5 sm:p-6 flex flex-col justify-between group relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-blue-500/5 rounded-full blur-2xl group-hover:bg-blue-500/10 transition-colors" />
-            
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-700 to-blue-500 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
-                  <FileText className="w-6 h-6" />
-                </div>
-                <span className="text-2xs font-extrabold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
-                  MONITOREO EN VIVO
-                </span>
-              </div>
-
-              <div>
-                <h3 className="text-lg sm:text-xl font-black text-slate-900 group-hover:text-blue-600 transition-colors flex items-center gap-1.5">
-                  Legislación++
-                </h3>
-                <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                  Monitoreo parlamentario en tiempo real de boletines de ley, comisiones de la Cámara de Diputados y el Senado, votaciones en Sala y simulador de quórums.
-                </p>
-              </div>
-
-              <div className="space-y-2 pt-2 border-t border-slate-100 text-xs">
-                <div className="flex items-center gap-2 text-slate-700 font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span><strong>Proyectos de Ley:</strong> Boletines y Visor Diff</span>
-                </div>
-                <div className="flex items-center gap-2 text-slate-700 font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span><strong>Comisiones:</strong> 52 mesas de Cámara y Senado</span>
-                </div>
-                <div className="flex items-center gap-2 text-slate-700 font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-blue-600 shrink-0" />
-                  <span><strong>Sala en Vivo:</strong> Streaming y votaciones</span>
-                </div>
-              </div>
-            </div>
-
-            <button
-              onClick={() => setView("dashboard")}
-              className="mt-6 w-full py-3 bg-slate-900 hover:bg-blue-600 text-white text-xs font-bold rounded-2xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer group-hover:scale-[1.01]"
-              id="enter-legislacion-btn"
-            >
-              <span>Abrir Legislación++</span>
-              <ArrowRight className="w-4 h-4 text-blue-300 group-hover:translate-x-1 transition-transform" />
-            </button>
-          </div>
-
-          {/* Card 2: Derecho Comparado++ */}
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm hover:shadow-xl hover:border-indigo-500 transition-all duration-300 p-5 sm:p-6 flex flex-col justify-between group relative overflow-hidden">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-indigo-500/5 rounded-full blur-2xl group-hover:bg-indigo-500/10 transition-colors" />
-            
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-indigo-700 to-indigo-500 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
-                  <Globe className="w-6 h-6" />
-                </div>
-                <span className="text-2xs font-extrabold px-2.5 py-1 rounded-full bg-indigo-50 text-indigo-700 border border-indigo-200">
-                  27 PAÍSES
-                </span>
-              </div>
-
-              <div>
-                <h3 className="text-lg sm:text-xl font-black text-slate-900 group-hover:text-indigo-600 transition-colors flex items-center gap-1.5">
-                  Derecho Comparado++
-                </h3>
-                <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                  Ecosistema de Derecho Comparado e inteligencia normativa internacional. Matrices cruzadas de regulaciones homólogas en OCDE, UE y América Latina.
-                </p>
-              </div>
-
-              <div className="space-y-2 pt-2 border-t border-slate-100 text-xs">
-                <div className="flex items-center gap-2 text-slate-600">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                  <span>Indexación oficial BCN, BOE, EUR-Lex</span>
-                </div>
-                <div className="flex items-center gap-2 text-slate-600">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                  <span>Matriz de Síntesis Jurídica Asistida por IA</span>
-                </div>
-                <div className="flex items-center gap-2 text-slate-600">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-                  <span>Mapas y contrastes normativos</span>
-                </div>
-              </div>
-            </div>
-
-            <button
-              onClick={() => setView("legislacion-comparada")}
-              className="mt-6 w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold rounded-2xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer group-hover:scale-[1.01]"
-              id="enter-derecho-comparado-btn"
-            >
-              <span>Abrir Derecho Comparado++</span>
-              <ArrowRight className="w-4 h-4 text-indigo-200 group-hover:translate-x-1 transition-transform" />
-            </button>
-          </div>
-
-          {/* Card 3: Statistics++ */}
-          <div className="bg-white rounded-3xl border border-slate-200 shadow-sm hover:shadow-xl hover:border-emerald-500 transition-all duration-300 p-5 sm:p-6 flex flex-col justify-between group relative overflow-hidden md:col-span-2 lg:col-span-1">
-            <div className="absolute top-0 right-0 w-32 h-32 bg-emerald-500/5 rounded-full blur-2xl group-hover:bg-emerald-500/10 transition-colors" />
-            
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-emerald-700 to-emerald-500 text-white flex items-center justify-center shadow-md group-hover:scale-105 transition-transform">
-                  <TrendingUp className="w-6 h-6" />
-                </div>
-                <span className="text-2xs font-extrabold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  ANALÍTICA & MINUTAS
-                </span>
-              </div>
-
-              <div>
-                <h3 className="text-lg sm:text-xl font-black text-slate-900 group-hover:text-emerald-600 transition-colors flex items-center gap-1.5">
-                  Statistics++
-                </h3>
-                <p className="text-xs text-slate-500 mt-1.5 leading-relaxed">
-                  Explorador de datos públicos y políticas públicas con series históricas 1990–2026, estadísticas territoriales de las 16 regiones (BCN SIIT) y comparativas internacionales.
-                </p>
-              </div>
-
-              <div className="space-y-2 pt-2 border-t border-slate-100 text-xs">
-                <div className="flex items-center gap-2 text-slate-600">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Series Temporales (Chile vs OCDE / LatAm)</span>
-                </div>
-                <div className="flex items-center gap-2 text-slate-600">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Estadísticas Territoriales 16 Regiones BCN SIIT</span>
-                </div>
-                <div className="flex items-center gap-2 text-slate-600">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-                  <span>Generador de Minutas Técnicas en Word (.doc)</span>
-                </div>
-              </div>
-            </div>
-
-            <button
-              onClick={() => setView("static")}
-              className="mt-6 w-full py-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-2xl shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer group-hover:scale-[1.01]"
-              id="enter-statistics-btn"
-            >
-              <span>Abrir Statistics++</span>
-              <ArrowRight className="w-4 h-4 text-emerald-200 group-hover:translate-x-1 transition-transform" />
-            </button>
-          </div>
-
-        </div>
-      </div>
-
-      {/* Widget de Citaciones Semanales en Vivo */}
-      <div className="space-y-4" id="hub-citaciones-widget-section">
-        <CitacionesCamaraWidget 
-          setView={setView}
-          setSelectedComisionId={setSelectedComisionId}
-          setSelectedProyectoId={setSelectedProyectoId}
-          followedComs={followedComs}
-          toggleFollowCom={toggleFollowCom}
-        />
-      </div>
-
-      {/* Quick Access Section */}
-      <div className="bg-slate-50 rounded-3xl p-5 sm:p-8 border border-slate-200/80 space-y-4">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-extrabold uppercase tracking-wider text-slate-500 font-mono flex items-center gap-1.5">
-            <Zap className="w-3.5 h-3.5 text-amber-500" />
-            <span>ACCESOS DIRECTOS DE ALTA FRECUENCIA</span>
-          </h3>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-          <button
-            onClick={() => {
-              if (setSelectedProyectoId) setSelectedProyectoId("16.621-13");
-              setView("proyecto-detail");
-            }}
-            className="p-4 bg-white hover:bg-blue-50/70 border border-slate-200 hover:border-blue-300 rounded-2xl text-left transition-all shadow-2xs group cursor-pointer"
-          >
-            <span className="text-2xs font-mono font-bold text-blue-600 block">Boletín 16.621-13</span>
-            <span className="text-xs font-bold text-slate-900 group-hover:text-blue-700 block mt-0.5">Teletrabajo y Cuidados</span>
-            <span className="text-2xs text-slate-400 mt-1 block group-hover:text-blue-600 transition-colors">Simulador & Quórums &rsaquo;</span>
-          </button>
-
-          <button
-            onClick={() => {
-              window.location.hash = "#/comisiones?tab=citaciones";
-              setView("comisiones");
-            }}
-            className="p-4 bg-white hover:bg-amber-50/70 border border-slate-200 hover:border-amber-300 rounded-2xl text-left transition-all shadow-2xs group cursor-pointer"
-          >
-            <span className="text-2xs font-mono font-bold text-amber-600 block flex items-center gap-1">
-              <Calendar className="w-3 h-3" />
-              CITACIONES SEMANA
-            </span>
-            <span className="text-xs font-bold text-slate-900 group-hover:text-amber-700 block mt-0.5">36 Convocatorias</span>
-            <span className="text-2xs text-slate-400 mt-1 block group-hover:text-amber-600 transition-colors">Ver Agenda Oficial &rsaquo;</span>
-          </button>
-
-          <button
-            onClick={() => setView("sala")}
-            className="p-4 bg-white hover:bg-rose-50/70 border border-slate-200 hover:border-rose-300 rounded-2xl text-left transition-all shadow-2xs group cursor-pointer"
-          >
-            <span className="text-2xs font-mono font-bold text-rose-600 block flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-ping" />
-              SALA EN VIVO
-            </span>
-            <span className="text-xs font-bold text-slate-900 group-hover:text-rose-700 block mt-0.5">Sesiones de Hoy</span>
-            <span className="text-2xs text-slate-400 mt-1 block group-hover:text-rose-600 transition-colors">Votaciones & Streaming &rsaquo;</span>
-          </button>
-
-          <button
-            onClick={() => setView("static")}
-            className="p-4 bg-white hover:bg-emerald-50/70 border border-slate-200 hover:border-emerald-300 rounded-2xl text-left transition-all shadow-2xs group cursor-pointer"
-          >
-            <span className="text-2xs font-mono font-bold text-emerald-600 block">DIPRES ANALYTICS</span>
-            <span className="text-xs font-bold text-slate-900 group-hover:text-emerald-700 block mt-0.5">Gasto Fiscal Sectorial</span>
-            <span className="text-2xs text-slate-400 mt-1 block group-hover:text-emerald-600 transition-colors">Minutas en Word &rsaquo;</span>
-          </button>
-        </div>
-      </div>
-
+      <nav className="grid grid-cols-1 sm:grid-cols-3 gap-3" aria-label="Módulos">
+        <button onClick={() => setView("dashboard")} className="bg-white border border-slate-200 rounded-2xl px-4 py-3 text-left hover:bg-slate-50 cursor-pointer"><p className="font-bold text-[#0b3a6e] flex items-center gap-1.5"><Scale className="w-4 h-4" /> Legislación++</p><p className="text-xs text-slate-500">Proyectos, comisiones y Sala</p></button>
+        <button onClick={() => setView("legislacion-comparada")} className="bg-white border border-slate-200 rounded-2xl px-4 py-3 text-left hover:bg-slate-50 cursor-pointer"><p className="font-bold text-[#0b3a6e] flex items-center gap-1.5"><Globe className="w-4 h-4" /> Derecho Comparado++</p><p className="text-xs text-slate-500">Regulación en otros países</p></button>
+        <button onClick={() => setView("static")} className="bg-white border border-slate-200 rounded-2xl px-4 py-3 text-left hover:bg-slate-50 cursor-pointer"><p className="font-bold text-[#0b3a6e] flex items-center gap-1.5"><TrendingUp className="w-4 h-4" /> Statistics++</p><p className="text-xs text-slate-500">Series y datos territoriales</p></button>
+      </nav>
     </div>
   );
 }

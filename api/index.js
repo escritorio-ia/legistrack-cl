@@ -21453,6 +21453,21 @@ apiRouter.get("/salud-fuentes", async (_req, res) => {
     res.status(500).json({ fuentes: [], error: err?.message || String(err) });
   }
 });
+apiRouter.get("/proyectos/urgencias", async (req, res) => {
+  try {
+    const { resumenesFichas: resumenesFichas2, boletinNormal: boletinNormal2 } = await Promise.resolve().then(() => (init_fichasProyectoService(), fichasProyectoService_exports));
+    const fichas = await resumenesFichas2();
+    const lista3 = String(req.query.boletines || "").split(",").map(boletinNormal2).filter(Boolean).slice(0, 300);
+    const out = {};
+    for (const b of lista3) {
+      const u = fichas.get(b)?.urgencia || "";
+      if (u && !/sin urgencia|no informad/i.test(u)) out[b] = u;
+    }
+    res.json({ urgencias: out, conFicha: fichas.size });
+  } catch (err) {
+    res.status(500).json({ urgencias: {}, error: err?.message || String(err) });
+  }
+});
 apiRouter.get("/proyectos/actividad", async (req, res) => {
   try {
     const { actividadReciente: actividadReciente2, boletinNormal: boletinNormal2 } = await Promise.resolve().then(() => (init_fichasProyectoService(), fichasProyectoService_exports));

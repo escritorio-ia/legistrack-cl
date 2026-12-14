@@ -616,6 +616,18 @@ apiRouter.get("/salud-fuentes", async (_req: Request, res: Response) => {
   catch (err: any) { res.status(500).json({ fuentes: [], error: err?.message || String(err) }); }
 });
 
+// Urgencia vigente según la ficha oficial del Senado, para marcar sesiones destacadas en Inicio.
+apiRouter.get("/proyectos/urgencias", async (req: Request, res: Response) => {
+  try {
+    const { resumenesFichas, boletinNormal } = await import("../services/fichasProyectoService");
+    const fichas = await resumenesFichas();
+    const lista = String(req.query.boletines || "").split(",").map(boletinNormal).filter(Boolean).slice(0, 300);
+    const out: Record<string, string> = {};
+    for (const b of lista) { const u = fichas.get(b)?.urgencia || ""; if (u && !/sin urgencia|no informad/i.test(u)) out[b] = u; }
+    res.json({ urgencias: out, conFicha: fichas.size });
+  } catch (err: any) { res.status(500).json({ urgencias: {}, error: err?.message || String(err) }); }
+});
+
 // Última sesión de comisión (registro oficial) de una lista de boletines: para "Mis proyectos".
 apiRouter.get("/proyectos/actividad", async (req: Request, res: Response) => {
   try {
