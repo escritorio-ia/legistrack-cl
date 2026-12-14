@@ -111,8 +111,14 @@ export async function procesarDocumento(doc: DocDrive): Promise<EstadoDoc> {
 }
 
 /** Siguiente documento sin procesar (o con error de hace más de 1 hora) y lo procesa. */
-export async function procesarSiguiente(): Promise<{ hecho?: DocDrive & { resultado: EstadoDoc }; quedan: number; total: number }> {
+export async function procesarSiguiente(rehacer?: string): Promise<{ hecho?: DocDrive & { resultado: EstadoDoc }; quedan: number; total: number }> {
   const [docs, estado] = await Promise.all([listarDrive(), leerEstado()]);
+  if (rehacer) {
+    const doc = docs.find((d) => d.id === rehacer);
+    if (!doc) throw new Error("Ese documento no está en la carpeta de Drive.");
+    const resultado = await procesarDocumento(doc);
+    return { hecho: { ...doc, resultado }, quedan: docs.filter((d) => !estado[d.id]).length, total: docs.length };
+  }
   const pendientes = docs.filter((d) => { const e = estado[d.id]; return !e || (e.estado === "error" && Date.now() - Date.parse(e.en) > 3600_000); })
     .sort((a, b) => b.titulo.localeCompare(a.titulo)); // más recientes primero (el título empieza con la fecha)
   if (!pendientes.length) return { quedan: 0, total: docs.length };

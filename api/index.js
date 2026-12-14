@@ -11840,10 +11840,14 @@ function validarInforme(raw, segmentos, boletinesTabla, parcial, oficial, modo =
   const oradores = Array.from(new Set(segmentos.map((g) => norm3(g.orador)).filter((o) => o && !/no identificad/.test(o))));
   const permitidos = new Set([...boletinesTabla.map(normalizarBoletin), ...boletinesEnTexto(desdeActa ? corpus : segmentos.map((g) => g.texto).join(" "))].filter(Boolean));
   let descartados = 0;
-  const minutoValido = (v) => {
+  const ordenados = segmentos.filter((g) => isFinite(Number(g.segundos))).slice().sort((a, b) => a.segundos - b.segundos);
+  const tramos = ordenados.map((g, k) => ({ desde: g.segundos - TOLERANCIA, hasta: (ordenados[k + 1]?.segundos ?? g.segundos + 1800) + TOLERANCIA, orador: norm3(g.orador) }));
+  const minutoValido = (v, orador) => {
     const s = minutoASegundos(v);
     if (!isFinite(s)) return null;
-    return tiempos.some((t) => Math.abs(t - s) <= TOLERANCIA) ? s : null;
+    if (tiempos.some((t) => Math.abs(t - s) <= TOLERANCIA)) return s;
+    const n = orador ? norm3(orador) : "";
+    return tramos.some((t) => s >= t.desde && s <= t.hasta && (!n || t.orador === n || t.orador.includes(n) || n.includes(t.orador))) ? s : null;
   };
   const oradorValido = (o) => {
     const n = norm3(o);
@@ -11868,7 +11872,7 @@ function validarInforme(raw, segmentos, boletinesTabla, parcial, oficial, modo =
     estado: txt(p?.estado),
     sintesis: txt(p?.sintesis),
     intervenciones: filtrar(lista3(p?.intervenciones), (i) => {
-      const s = desdeActa ? null : minutoValido(i?.minuto ?? i?.segundos);
+      const s = desdeActa ? null : minutoValido(i?.minuto ?? i?.segundos, txt(i?.orador));
       const parrafos = (lista3(i?.parrafos).length ? lista3(i.parrafos) : [i?.postura]).map(txt).filter(Boolean);
       if (!desdeActa && s === null || !oradorValido(i?.orador) || parrafos.length === 0) return null;
       if (desdeActa && cobertura(parrafos.join(" "), corpus) < 0.6) return null;
@@ -13552,8 +13556,14 @@ async function procesarDocumento(doc) {
   await guardarEstado(doc.id, e);
   return e;
 }
-async function procesarSiguiente() {
+async function procesarSiguiente(rehacer) {
   const [docs, estado] = await Promise.all([listarDrive(), leerEstado()]);
+  if (rehacer) {
+    const doc2 = docs.find((d) => d.id === rehacer);
+    if (!doc2) throw new Error("Ese documento no est\xE1 en la carpeta de Drive.");
+    const resultado2 = await procesarDocumento(doc2);
+    return { hecho: { ...doc2, resultado: resultado2 }, quedan: docs.filter((d) => !estado[d.id]).length, total: docs.length };
+  }
   const pendientes = docs.filter((d) => {
     const e = estado[d.id];
     return !e || e.estado === "error" && Date.now() - Date.parse(e.en) > 36e5;
@@ -21427,10 +21437,10 @@ apiRouter.get("/transcripcion/externa/estado", async (_req, res) => {
     res.status(500).json({ docs: [], error: err?.message || String(err) });
   }
 });
-apiRouter.post("/transcripcion/externa/procesar", async (_req, res) => {
+apiRouter.post("/transcripcion/externa/procesar", async (req, res) => {
   try {
     const { procesarSiguiente: procesarSiguiente2 } = await Promise.resolve().then(() => (init_transcripcionExternaService(), transcripcionExternaService_exports));
-    res.json(await procesarSiguiente2());
+    res.json(await procesarSiguiente2(req.query.doc ? String(req.query.doc) : void 0));
   } catch (err) {
     res.status(500).json({ error: err?.message || String(err) });
   }

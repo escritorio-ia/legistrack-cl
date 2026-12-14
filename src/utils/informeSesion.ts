@@ -147,10 +147,16 @@ export function validarInforme(raw: any, segmentos: SegmentoInforme[], boletines
   const oradores = Array.from(new Set(segmentos.map((g) => norm(g.orador)).filter((o) => o && !/no identificad/.test(o))));
   const permitidos = new Set([...boletinesTabla.map(normalizarBoletin), ...boletinesEnTexto(desdeActa ? corpus : segmentos.map((g) => g.texto).join(" "))].filter(Boolean));
   let descartados = 0;
-  const minutoValido = (v: unknown): number | null => {
+  // Cada segmento cubre desde su inicio hasta el inicio del siguiente: en transcripciones con turnos largos
+  // (una intervención de 20 minutos en un solo segmento) el minuto citado puede caer a mitad del turno.
+  const ordenados = segmentos.filter((g) => isFinite(Number(g.segundos))).slice().sort((a, b) => a.segundos - b.segundos);
+  const tramos = ordenados.map((g, k) => ({ desde: g.segundos - TOLERANCIA, hasta: (ordenados[k + 1]?.segundos ?? g.segundos + 1800) + TOLERANCIA, orador: norm(g.orador) }));
+  const minutoValido = (v: unknown, orador?: string): number | null => {
     const s = minutoASegundos(v);
     if (!isFinite(s)) return null;
-    return tiempos.some((t) => Math.abs(t - s) <= TOLERANCIA) ? s : null;
+    if (tiempos.some((t) => Math.abs(t - s) <= TOLERANCIA)) return s;
+    const n = orador ? norm(orador) : "";
+    return tramos.some((t) => s >= t.desde && s <= t.hasta && (!n || t.orador === n || t.orador.includes(n) || n.includes(t.orador))) ? s : null;
   };
   const oradorValido = (o: string) => {
     const n = norm(o);
@@ -170,7 +176,7 @@ export function validarInforme(raw: any, segmentos: SegmentoInforme[], boletines
     estado: txt(p?.estado),
     sintesis: txt(p?.sintesis),
     intervenciones: filtrar(lista(p?.intervenciones), (i): IntervencionInforme | null => {
-      const s = desdeActa ? null : minutoValido(i?.minuto ?? i?.segundos);
+      const s = desdeActa ? null : minutoValido(i?.minuto ?? i?.segundos, txt(i?.orador));
       const parrafos = (lista(i?.parrafos).length ? lista(i.parrafos) : [i?.postura]).map(txt).filter(Boolean);
       if ((!desdeActa && s === null) || !oradorValido(i?.orador) || parrafos.length === 0) return null;
       // Desde el acta: lo que se le atribuye debe estar, en buena parte, en el acta (no se aceptan dichos inventados).

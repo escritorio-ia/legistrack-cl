@@ -605,8 +605,8 @@ apiRouter.get("/transcripcion/externa/estado", async (_req: Request, res: Respon
     res.json({ docs: docs.map((d) => ({ ...d, ...(estado as any)[d.id] })) });
   } catch (err: any) { res.status(500).json({ docs: [], error: err?.message || String(err) }); }
 });
-apiRouter.post("/transcripcion/externa/procesar", async (_req: Request, res: Response) => {
-  try { const { procesarSiguiente } = await import("../services/transcripcionExternaService"); res.json(await procesarSiguiente()); }
+apiRouter.post("/transcripcion/externa/procesar", async (req: Request, res: Response) => {
+  try { const { procesarSiguiente } = await import("../services/transcripcionExternaService"); res.json(await procesarSiguiente(req.query.doc ? String(req.query.doc) : undefined)); }
   catch (err: any) { res.status(500).json({ error: err?.message || String(err) }); }
 });
 
