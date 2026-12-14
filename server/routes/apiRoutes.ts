@@ -1702,6 +1702,16 @@ apiRouter.get("/comision/:id", async (req: Request, res: Response) => {
       } catch { /* sin registro: la lista queda vacía */ }
     }
 
+    // Cruce con Proyectos de ley: fase oficial (ficha del Senado), urgencia y última sesión en comisión.
+    try {
+      const { resumenesFichas, actividadReciente, boletinNormal, faseOficial } = await import("../services/fichasProyectoService");
+      const [fichas, act] = await Promise.all([resumenesFichas(), actividadReciente().catch(() => new Map<string, string>())]);
+      const vacio = (v?: string) => !v || /^(no informad|sin informaci)/i.test(v);
+      (fullComision as any).proyectos = ((fullComision as any).proyectos || []).map((p: any) => {
+        const b = boletinNormal(p.id), f = fichas.get(b);
+        return { ...p, etapa: f?.etapa && vacio(p.etapa) ? f.etapa : p.etapa, subetapa: f?.subetapa || p.subetapa, urgencia: f?.urgencia || p.urgencia, fase: faseOficial(f?.etapa || p.etapa, f?.subetapa || p.subetapa) || undefined, ultimaSesion: act.get(b) || undefined, conFicha: !!f };
+      });
+    } catch { /* sin cruce: queda la lista tal cual */ }
     return res.json(fullComision);
   }
 

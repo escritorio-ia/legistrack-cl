@@ -22479,6 +22479,16 @@ apiRouter.get("/comision/:id", async (req, res) => {
       } catch {
       }
     }
+    try {
+      const { resumenesFichas: resumenesFichas2, actividadReciente: actividadReciente2, boletinNormal: boletinNormal2, faseOficial: faseOficial2 } = await Promise.resolve().then(() => (init_fichasProyectoService(), fichasProyectoService_exports));
+      const [fichas, act] = await Promise.all([resumenesFichas2(), actividadReciente2().catch(() => /* @__PURE__ */ new Map())]);
+      const vacio2 = (v) => !v || /^(no informad|sin informaci)/i.test(v);
+      fullComision.proyectos = (fullComision.proyectos || []).map((p) => {
+        const b = boletinNormal2(p.id), f = fichas.get(b);
+        return { ...p, etapa: f?.etapa && vacio2(p.etapa) ? f.etapa : p.etapa, subetapa: f?.subetapa || p.subetapa, urgencia: f?.urgencia || p.urgencia, fase: faseOficial2(f?.etapa || p.etapa, f?.subetapa || p.subetapa) || void 0, ultimaSesion: act.get(b) || void 0, conFicha: !!f };
+      });
+    } catch {
+    }
     return res.json(fullComision);
   }
   const todas = await getTodasComisiones();

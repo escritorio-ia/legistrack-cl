@@ -2716,9 +2716,9 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                     <tr className="border-b border-slate-200 text-slate-500 font-extrabold uppercase text-[10px] tracking-wider bg-slate-50/80">
                       <th className="py-3 px-3">Boletín</th>
                       <th className="py-3 px-3">Iniciativa / Título del Proyecto</th>
-                      <th className="py-3 px-3">Etapa Constitucional</th>
+                      <th className="py-3 px-3">Fase oficial</th>
                       <th className="py-3 px-3 text-center">Estado</th>
-                      <th className="py-3 px-3">Última Actividad</th>
+                      <th className="py-3 px-3">Última sesión</th>
                       <th className="py-3 px-3 text-right">Acción</th>
                     </tr>
                   </thead>
@@ -2730,7 +2730,9 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                         const matchSt = projectStatusFilter === "todos" || 
                           (projectStatusFilter === "Primer Trámite" ? (p.etapa && p.etapa.includes("Primer")) : p.estado === projectStatusFilter);
                         return matchQ && matchSt;
-                      });
+                      })
+                      // Primero los tratados en sesión más recientemente (registro oficial); luego el resto.
+                      .slice().sort((a: any, b: any) => String(b.ultimaSesion || "").localeCompare(String(a.ultimaSesion || "")));
 
                       if (list.length === 0) {
                         return (
@@ -2758,9 +2760,10 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                               <p className="font-bold text-slate-900 group-hover:text-blue-700 leading-snug transition-colors">
                                 {p.titulo}
                               </p>
+                              {(p as any).urgencia && !/sin urgencia|no informad/i.test((p as any).urgencia) && <span className="inline-block mt-1 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">Urgencia {(p as any).urgencia}</span>}
                             </td>
-                            <td className="py-3.5 px-3 text-slate-600 text-[11px] whitespace-nowrap">
-                              {p.etapa || "Etapa no informada"}
+                            <td className="py-3.5 px-3 text-slate-600 text-[11px] max-w-[220px]">
+                              {(p as any).fase ? <><span className="font-bold text-slate-800">{(p as any).fase}</span>{(p as any).subetapa && <span className="block text-slate-500">{(p as any).subetapa}</span>}</> : <span className="text-slate-400">{(p as any).conFicha === false ? "Sin ficha oficial aún" : (p.etapa || "No informado")}</span>}
                             </td>
                             <td className="py-3.5 px-3 text-center whitespace-nowrap">
                               <span className={`px-2.5 py-0.5 border text-[9px] font-bold rounded-full uppercase ${
@@ -2772,8 +2775,8 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                               </span>
                             </td>
                             <td className="py-3.5 px-3 text-slate-500 whitespace-nowrap text-[11px]">
-                              {latestAct ? latestAct.fecha : (p.fechaIngreso || "No informada")}<br />
-                              <span className="text-[9px] text-slate-400 font-medium uppercase">{latestAct ? latestAct.titulo : "Sin hitos informados"}</span>
+                              {(p as any).ultimaSesion ? <><span className="font-semibold text-slate-700">{String((p as any).ultimaSesion).split("-").reverse().join("-")}</span><br /><span className="text-[9px] text-slate-400 font-medium uppercase">última sesión en comisión</span></>
+                                : <>{latestAct ? latestAct.fecha : (p.fechaIngreso || "No informada")}<br /><span className="text-[9px] text-slate-400 font-medium uppercase">{latestAct ? latestAct.titulo : "Sin sesiones en el registro"}</span></>}
                             </td>
                             <td className="py-3.5 px-3 text-right whitespace-nowrap">
                               <button
