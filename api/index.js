@@ -207,7 +207,7 @@ function getProyectosForComision(_meta) {
 }
 function generateFullComisionData(meta) {
   const isSenado = meta.chamber === "SR" || meta.prefix === "senado-";
-  const periodoStr = isSenado ? "Senado de la Rep\xFAblica (2022 - 2030)" : "56\xBA Per\xEDodo Legislativo (2022 - 2026)";
+  const periodoStr = isSenado ? "Senado \xB7 per\xEDodo legislativo 2026\u20132030" : "Per\xEDodo legislativo 2026\u20132030";
   const proyectosLista = getProyectosForComision(meta);
   const weekCitaciones = [];
   const proximaReal = weekCitaciones.length > 0 ? weekCitaciones[0] : null;
@@ -22490,7 +22490,7 @@ apiRouter.get("/comision/:id", async (req, res) => {
     id: matched.id,
     nombre: matched.nombre,
     descripcion: matched.descripcion || `Comisi\xF3n legislativa oficial del Congreso Nacional de Chile.`,
-    periodo: matched.senado ? "Senado (2022 - 2030)" : "C\xE1mara de Diputadas y Diputados (2022 - 2026)",
+    periodo: matched.senado ? "Senado \xB7 per\xEDodo legislativo 2026\u20132030" : "C\xE1mara de Diputadas y Diputados \xB7 per\xEDodo legislativo 2026\u20132030",
     sesionesRealizadas: 48,
     proyectosContados: pMateria.length || 8,
     audienciasSostenidas: 38,

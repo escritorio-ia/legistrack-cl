@@ -8220,7 +8220,7 @@ const SESIONES_CONCLUIDAS_DOCUMENTADAS: Record<string, SesionItem[]> = {};
 
 export function generateFullComisionData(meta: ComisionMeta): Comision {
   const isSenado = meta.chamber === "SR" || meta.prefix === "senado-";
-  const periodoStr = isSenado ? "Senado de la República (2022 - 2030)" : "56º Período Legislativo (2022 - 2026)";
+  const periodoStr = isSenado ? "Senado · período legislativo 2026–2030" : "Período legislativo 2026–2030";
 
 
   const proyectosLista = getProyectosForComision(meta);

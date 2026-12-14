@@ -1720,7 +1720,7 @@ apiRouter.get("/comision/:id", async (req: Request, res: Response) => {
     id: matched.id,
     nombre: matched.nombre,
     descripcion: matched.descripcion || `Comisión legislativa oficial del Congreso Nacional de Chile.`,
-    periodo: (matched as any).senado ? "Senado (2022 - 2030)" : "Cámara de Diputadas y Diputados (2022 - 2026)",
+    periodo: (matched as any).senado ? "Senado · período legislativo 2026–2030" : "Cámara de Diputadas y Diputados · período legislativo 2026–2030",
     sesionesRealizadas: 48,
     proyectosContados: pMateria.length || 8,
     audienciasSostenidas: 38,

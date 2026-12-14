@@ -193,7 +193,7 @@ export default function ComisionDetailView({
   const [comision, setComision] = useState<Comision | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshingOfficial, setRefreshingOfficial] = useState(false);
-  const [activePeriod, setActivePeriod] = useState("56º Período Legislativo (2022 - 2026)");
+  const [activePeriod, setActivePeriod] = useState("Período legislativo 2026–2030");
 
   // Member Modal State
   const [selectedIntegranteModal, setSelectedIntegranteModal] = useState<Integrante | null>(null);
@@ -208,6 +208,7 @@ export default function ComisionDetailView({
     boletinesTratados: ""
   });
   const [sessionCompleteSuccess, setSessionCompleteSuccess] = useState(false);
+  const [datosVivos, setDatosVivos] = useState(false);
 
   const handleRefreshOfficialData = () => {
     setRefreshingOfficial(true);
@@ -1649,6 +1650,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
 
   useEffect(() => {
     setLoading(true);
+    setDatosVivos(false);
 
     // 1. Resolve immediately from local comprehensive database (supports offline, static hosting, and all slug variants)
     const localMeta = findComisionMetaById(comisionId);
@@ -1667,6 +1669,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
       .then((data: Comision) => {
         if (data && data.nombre) {
           applySessionDatesAndState(data);
+          setDatosVivos(true);
         }
       })
       .catch(err => {
@@ -2193,188 +2196,62 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
         </div>
       ) : (
         <>
-          {/* Executive Header Section */}
-          <div className="flex flex-col gap-4 border-b border-slate-200/80 pb-5" id="comision-detail-header-panel">
-            {/* Top row navigation & quick actions */}
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <button 
-                  onClick={() => setView("comisiones")}
-                  className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-700 hover:text-blue-600 bg-white hover:bg-slate-50 border border-slate-200 px-3 py-1.5 rounded-xl shadow-xs transition-colors cursor-pointer"
-                >
-                  <ChevronLeft className="w-4 h-4" />
-                  <span>Volver a Comisiones</span>
-                </button>
-
-                <span className={`text-[10px] uppercase font-mono font-extrabold px-3 py-1 rounded-full shadow-xs ${
-                  isSenado 
-                    ? "bg-slate-900 text-slate-100 border border-slate-750" 
-                    : "bg-blue-600 text-white border border-blue-500"
-                }`}>
-                  {isSenado ? "🏛️ Senado de la República" : "🏛️ Cámara de Diputadas y Diputados"}
-                </span>
-
-                <span className="text-[11px] text-slate-500 font-bold font-mono hidden sm:inline">
-                  {comision.periodo}
-                </span>
+          {/* Encabezado (mismo estilo que Inicio): franja oscura con cifras reales */}
+          <button onClick={() => setView("comisiones")} className="inline-flex items-center gap-1 text-xs font-bold text-slate-600 hover:text-blue-700 cursor-pointer w-fit"><ChevronLeft className="w-4 h-4" /> Comisiones</button>
+          <header className="relative rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-white p-5 sm:p-7 overflow-hidden shadow-2xl border border-slate-800" id="comision-detail-header-panel">
+            <div className="absolute -top-24 -right-24 w-80 h-80 bg-blue-600/20 rounded-full blur-3xl pointer-events-none" />
+            <div className="absolute -bottom-24 -left-24 w-80 h-80 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none" />
+            <div className="relative z-10 flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <span className="px-3 py-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500 text-white rounded-full text-[11px] font-black tracking-wider uppercase inline-flex items-center gap-1.5 shadow-md">{isSenado ? "Senado" : "Cámara de Diputadas y Diputados"}</span>
+                <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight mt-2">{comision.nombre.replace(/\s*\((Cámara|Senado)\)\s*$/, "")}</h1>
+                <p className="text-sm text-slate-300">Período legislativo 2026–2030{(() => { const pres = comision.integrantes?.find(i => i.rol && /president/i.test(i.rol)); return pres ? ` · Preside: ${pres.nombre}` : ""; })()}</p>
               </div>
-
               <div className="flex flex-wrap items-center gap-2">
-                <button
-                  onClick={handleRefreshOfficialData}
-                  disabled={refreshingOfficial}
-                  className="font-bold text-xs px-3 py-1.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 transition-all cursor-pointer flex items-center gap-1.5 shadow-xs disabled:opacity-50"
-                  title="Refrescar datos verídicos desde la web oficial"
-                >
-                  <RotateCcw className={`w-3.5 h-3.5 text-blue-600 ${refreshingOfficial ? "animate-spin" : ""}`} />
-                  <span>{refreshingOfficial ? "Buscando..." : "Refrescar"}</span>
-                </button>
-
-                <a 
-                  href={comision.officialUrl || (isSenado ? "https://www.senado.cl/actividad-legislativa/comisiones" : "https://www.camara.cl/legislacion/comisiones/comisiones_permanentes.aspx")} 
-                  target="_blank" 
-                  rel="noopener noreferrer"
-                  className="text-xs font-bold text-blue-600 hover:text-blue-800 bg-blue-50 hover:bg-blue-100 px-3 py-1.5 rounded-xl border border-blue-200 transition-colors flex items-center gap-1.5 shadow-2xs"
-                >
-                  <span>{isSenado ? "senado.cl" : "camara.cl"}</span>
-                  <ExternalLink className="w-3.5 h-3.5" />
-                </a>
-
-                <button
-                  onClick={() => setIsNotesDrawerOpen(true)}
-                  className="font-bold text-xs px-3.5 py-1.5 rounded-xl border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100 transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs"
-                  title="Abrir Notas Colaborativas en Cloud con Firebase"
-                >
-                  <MessageSquare className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Notas de Equipo (Cloud)</span>
-                </button>
-
                 {toggleFollowCom && (() => {
                   const baseNombre = comision.nombre.replace(/\s*\((Cámara|Senado)\)\s*$/, "").trim();
                   const isFollowed = followedComs?.includes(comision.nombre) || followedComs?.includes(baseNombre);
                   return (
-                    <button
-                      onClick={() => toggleFollowCom(baseNombre)}
-                      className={`font-bold text-xs px-3.5 py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 shadow-xs ${
-                        isFollowed
-                          ? "bg-amber-50 border-amber-300 text-amber-900"
-                          : "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-                      }`}
-                    >
-                      <Star className={`w-3.5 h-3.5 ${isFollowed ? "fill-amber-500 text-amber-500" : "text-slate-400"}`} />
-                      <span>{isFollowed ? "Siguiendo" : "Seguir"}</span>
+                    <button onClick={() => toggleFollowCom(baseNombre)} className={`font-bold text-xs px-3.5 py-1.5 rounded-xl border transition-all cursor-pointer flex items-center gap-1.5 ${isFollowed ? "bg-amber-400 border-amber-400 text-slate-900" : "bg-white/10 border-white/20 text-white hover:bg-white/20"}`}>
+                      <Star className={`w-3.5 h-3.5 ${isFollowed ? "fill-slate-900" : ""}`} /><span>{isFollowed ? "Siguiendo" : "Seguir"}</span>
                     </button>
                   );
                 })()}
+                <button onClick={() => setIsNotesDrawerOpen(true)} className="font-bold text-xs px-3 py-1.5 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white cursor-pointer flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> Notas del equipo</button>
+                <a href={comision.officialUrl || (isSenado ? "https://www.senado.cl/actividad-legislativa/comisiones" : "https://www.camara.cl/legislacion/comisiones/comisiones_permanentes.aspx")} target="_blank" rel="noopener noreferrer" className="font-bold text-xs px-3 py-1.5 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white flex items-center gap-1.5">{isSenado ? "senado.cl" : "camara.cl"} <ExternalLink className="w-3.5 h-3.5" /></a>
+                <button onClick={handleRefreshOfficialData} disabled={refreshingOfficial} title="Volver a leer los datos oficiales" className="font-bold text-xs px-2.5 py-1.5 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white cursor-pointer disabled:opacity-50"><RotateCcw className={`w-3.5 h-3.5 ${refreshingOfficial ? "animate-spin" : ""}`} /></button>
               </div>
             </div>
-
-            {/* Title & Description */}
-            <div>
-              <h1 className="text-2xl md:text-3xl font-black text-slate-900 tracking-tight flex items-center gap-2.5">
-                <span>{comision.nombre}</span>
-              </h1>
-              <p className="text-xs md:text-sm text-slate-600 mt-1.5 font-medium max-w-4xl leading-relaxed">
-                {comision.descripcion}
-              </p>
+            <div className="relative z-10 grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 mt-5 pt-5 border-t border-slate-800/80">
+              {[
+                { t: "Próxima sesión", v: comision.proximaSesion ? (String(comision.proximaSesion.fecha).match(/\d{1,2}\s+de\s+[a-záéíóú]+/i)?.[0] || comision.proximaSesion.fecha) : datosVivos ? "Sin citación" : "…", d: comision.proximaSesion?.hora || (datosVivos ? "no hay citación publicada" : "cargando"), c: "text-white", tab: "" },
+                { t: "Proyectos en trámite", v: datosVivos ? (comision.proyectos?.length ?? 0) : "…", d: comision.proyectosFuente === "vivo" ? "lista oficial de tramitación" : comision.proyectosFuente === "registro" ? "según el registro de sesiones" : "sin lista oficial", c: "text-blue-400", tab: "proyectos" },
+                { t: "Sesiones registradas", v: datosVivos ? (comision.sesiones || []).filter(isSesionRealizada).length : "…", d: "realizadas en el período", c: "text-emerald-400", tab: "sesiones" },
+                { t: "Integrantes", v: comision.integrantes?.length ?? "…", d: "titulares de la comisión", c: "text-amber-400", tab: "integrantes" },
+              ].map((x) => (
+                <button key={x.t} type="button" disabled={!x.tab} onClick={() => x.tab && setActiveTab(x.tab as any)} className="text-left bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-3 sm:p-4 enabled:hover:bg-white/10 enabled:cursor-pointer">
+                  <span className="text-[10px] uppercase text-slate-400 font-bold block">{x.t}</span>
+                  <span className={`text-xl sm:text-2xl font-black block mt-0.5 capitalize ${x.c}`}>{x.v}</span>
+                  <span className="text-[11px] text-slate-400 block">{x.d}</span>
+                </button>
+              ))}
             </div>
-          </div>
+          </header>
 
-
-
-          {/* Primary View Mode Tabs Bar */}
-          <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1.5 rounded-2xl border border-slate-200">
-            <button
-              onClick={() => setActiveTab("resumen")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
-                activeTab === "resumen"
-                  ? "bg-white text-slate-900 shadow-md border border-slate-200 font-black"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-              }`}
-            >
-              <Landmark className="w-3.5 h-3.5 text-blue-600" />
-              <span>Resumen Ejecutivo</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("proyectos")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
-                activeTab === "proyectos"
-                  ? "bg-emerald-600 text-white shadow-md border border-emerald-500"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-              }`}
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>Proyectos en Trámite</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                activeTab === "proyectos" ? "bg-emerald-800 text-emerald-100" : "bg-slate-200 text-slate-700"
-              }`}>
-                {comision.proyectos?.length || 0}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("sesiones")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
-                activeTab === "sesiones"
-                  ? "bg-blue-600 text-white shadow-md border border-blue-500"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-              }`}
-            >
-              <Clock className="w-3.5 h-3.5" />
-              <span>Sesiones y Actas</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                activeTab === "sesiones" ? "bg-blue-800 text-blue-100" : "bg-slate-200 text-slate-700"
-              }`}>
-                {(comision.sesiones || []).filter(isSesionRealizada).length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("integrantes")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
-                activeTab === "integrantes"
-                  ? "bg-indigo-600 text-white shadow-md border border-indigo-500"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-              }`}
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>Integrantes de la Mesa</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                activeTab === "integrantes" ? "bg-indigo-800 text-indigo-100" : "bg-slate-200 text-slate-700"
-              }`}>
-                {comision.integrantes?.length ?? 0}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("transcripciones")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
-                activeTab === "transcripciones"
-                  ? "bg-rose-600 text-white shadow-md border border-rose-500"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-              }`}
-            >
-              <Video className="w-3.5 h-3.5" />
-              <span>Transcripciones</span>
-            </button>
-
-            <button
-              onClick={() => setActiveTab("audiencias")}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-black uppercase tracking-wider transition-all cursor-pointer ${
-                activeTab === "audiencias"
-                  ? "bg-amber-600 text-white shadow-md border border-amber-500"
-                  : "text-slate-600 hover:text-slate-900 hover:bg-white/60"
-              }`}
-            >
-              <BookOpen className="w-3.5 h-3.5" />
-              <span>Audiencias y Documentos</span>
-              <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
-                activeTab === "audiencias" ? "bg-amber-800 text-amber-100" : "bg-slate-200 text-slate-700"
-              }`}>
-                {comision.audienciasSostenidas || "Sin datos"}
-              </span>
-            </button>
+          {/* Pestañas (mismo estilo que la ficha del proyecto) */}
+          <div className="border-b border-slate-200 flex flex-wrap gap-1 text-sm font-semibold">
+            {([
+              ["resumen", "Resumen", null],
+              ["proyectos", "Proyectos", datosVivos ? comision.proyectos?.length || 0 : null],
+              ["sesiones", "Sesiones", datosVivos ? (comision.sesiones || []).filter(isSesionRealizada).length : null],
+              ["integrantes", "Integrantes", comision.integrantes?.length ?? null],
+              ["transcripciones", "Transcripciones", null],
+              ["audiencias", "Audiencias y documentos", null],
+            ] as [string, string, number | null][]).map(([id, nombre, n]) => (
+              <button key={id} onClick={() => setActiveTab(id as any)} className={`pb-2.5 px-3 border-b-2 transition-colors cursor-pointer ${activeTab === id ? "border-blue-600 text-blue-700 font-bold" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
+                {nombre}{n != null ? <span className="ml-1 text-xs text-slate-400">({n})</span> : null}
+              </button>
+            ))}
           </div>
 
           {/* ========================================================================= */}
@@ -2435,7 +2312,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                           </button>
                         </div>
 
-                        <button
+                        <button hidden
                           onClick={handleOpenCitacionEditModal}
                           className="bg-amber-400 hover:bg-amber-500 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
                         >
@@ -2549,7 +2426,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                       </p>
                     </div>
                   </div>
-                  <button
+                  <button hidden
                     onClick={handleOpenCitacionEditModal}
                     className="bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs px-3.5 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs shrink-0"
                   >
@@ -2604,7 +2481,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                   </div>
 
                   {/* Competencias y Áreas Temáticas */}
-                  <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
+                  <div className="hidden">
                     <h3 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5 border-b border-slate-100 pb-2.5">
                       <Briefcase className="w-4 h-4 text-blue-600" />
                       <span>Áreas Temáticas y Competencias</span>
