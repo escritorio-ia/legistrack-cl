@@ -209,6 +209,7 @@ export default function ComisionDetailView({
   });
   const [sessionCompleteSuccess, setSessionCompleteSuccess] = useState(false);
   const [datosVivos, setDatosVivos] = useState(false);
+  const [tablaAbierta, setTablaAbierta] = useState<Record<string, boolean>>({});
 
   const handleRefreshOfficialData = () => {
     setRefreshingOfficial(true);
@@ -2259,381 +2260,113 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
           {/* ========================================================================= */}
           {activeTab === "resumen" && (
             <div className="flex flex-col gap-6 animate-fade-in">
-              {/* Citación Destacada o Estado Compacto */}
-              {comision.proximaSesion ? (
-                <div className="bg-gradient-to-br from-slate-900 via-slate-900 to-slate-950 text-white rounded-2xl p-6 shadow-xl border border-slate-800 relative overflow-hidden" id="comision-citacion-box">
-                  <div className="absolute right-[-20px] top-[-20px] opacity-[0.03] pointer-events-none select-none">
-                    <Landmark className="w-80 h-80 text-white" />
-                  </div>
-
-                  <div className="relative z-10 flex flex-col gap-5">
-                    {/* Top Banner: Badges and Action Toolbar */}
-                    <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-white/10">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="bg-amber-400/20 text-amber-300 border border-amber-400/40 text-[10px] font-black px-2.5 py-1 rounded-lg uppercase tracking-wider flex items-center gap-1.5 shadow-xs">
-                          <Calendar className="w-3.5 h-3.5" />
-                          <span>{comision.proximaSesion.citacionNumero || comision.proximaSesion.tipo || "Citación Oficial de Sesión"}</span>
-                        </span>
-                        <span className="bg-blue-500/20 text-blue-300 border border-blue-400/30 text-[10px] font-bold px-2.5 py-1 rounded-lg uppercase tracking-wider flex items-center gap-1">
-                          <MapPin className="w-3 h-3 text-blue-400" />
-                          <span>{comision.proximaSesion.modalidad || (comision.proximaSesion.lugar?.toLowerCase().includes("telemát") ? "Sistema Híbrido" : "Presencial")}</span>
-                        </span>
-                        <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-400/40 text-[10px] font-extrabold px-3 py-1 rounded-full uppercase tracking-wider flex items-center gap-1.5 shadow-xs">
-                          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                          <span>{getDaysRemaining(comision.proximaSesion.fecha)}</span>
-                        </span>
+              {/* Próxima sesión (mismo estilo que la agenda del Inicio) */}
+              {comision.proximaSesion ? (() => {
+                const ps = comision.proximaSesion!;
+                const tabla = Array.isArray(ps.tabla) && ps.tabla.length ? ps.tabla : (ps.materia ? [ps.materia] : []);
+                const abrirVideo = async () => {
+                  setSelectedSesionForTranscript(ps);
+                  if (!ps.videoUrl) {
+                    try {
+                      const ytData = await fetch(`/api/comisiones/sesion/youtube-search?query=${encodeURIComponent(comision?.nombre || "Comisión")}&fecha=${encodeURIComponent(ps.fecha)}&camara=${isSenado ? "senado" : "diputados"}`).then((r) => r.json());
+                      const video = ytData?.videos?.[0];
+                      if (video?.id) setSelectedSesionForTranscript({ ...ps, videoUrl: `https://www.youtube.com/watch?v=${video.id}` });
+                    } catch { /* sin video */ }
+                  }
+                };
+                return (
+                  <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5" id="comision-citacion-box">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <p className="text-[11px] font-black uppercase tracking-wider text-slate-500 flex items-center gap-1.5"><Calendar className="w-3.5 h-3.5 text-blue-600" /> Próxima sesión · {getDaysRemaining(ps.fecha)}</p>
+                        <h2 className="text-lg font-bold text-slate-900 capitalize mt-0.5">{String(ps.fecha).toLowerCase()}</h2>
+                        <p className="text-sm text-slate-600">{ps.hora || "Hora no informada"} · {ps.lugar || "Sala no informada"}{ps.citacionNumero ? ` · ${ps.citacionNumero}` : ""}</p>
                       </div>
-
-                      {/* Quick Toolbar */}
-                      <div className="flex flex-wrap items-center gap-2">
-                        <button
-                          onClick={() => handleCopyCitacion(comision.proximaSesion!)}
-                          className="bg-white/10 hover:bg-white/20 text-slate-200 hover:text-white border border-white/15 px-3 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer shadow-xs"
-                          title="Copiar texto oficial formateado para WhatsApp o correo electrónico"
-                        >
-                          <Copy className="w-3.5 h-3.5 text-amber-400" />
-                          <span>Copiar</span>
-                        </button>
-
-                        <div className="flex items-center bg-white/10 border border-white/15 rounded-lg overflow-hidden">
-                          <button
-                            onClick={() => handleOpenGoogleCalendar(comision.proximaSesion!)}
-                            className="hover:bg-white/20 text-slate-200 hover:text-white px-2.5 py-1.5 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer border-r border-white/15"
-                          >
-                            <Calendar className="w-3.5 h-3.5 text-blue-400" />
-                            <span>Google Cal</span>
-                          </button>
-                          <button
-                            onClick={() => handleDownloadIcs(comision.proximaSesion!)}
-                            className="hover:bg-white/20 text-slate-200 hover:text-white px-2.5 py-1.5 text-xs font-bold transition-all flex items-center gap-1 cursor-pointer"
-                          >
-                            <Download className="w-3.5 h-3.5 text-emerald-400" />
-                            <span>.ICS</span>
-                          </button>
-                        </div>
-
-                        <button hidden
-                          onClick={handleOpenCitacionEditModal}
-                          className="bg-amber-400 hover:bg-amber-500 text-slate-950 px-3.5 py-1.5 rounded-lg text-xs font-extrabold transition-all flex items-center gap-1.5 cursor-pointer shadow-md"
-                        >
-                          <Edit2 className="w-3.5 h-3.5 text-slate-950" />
-                          <span>Editar Pauta</span>
-                        </button>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button onClick={() => { setSelectedSesionForSubpage(ps); setSubpageSummaryText(customSummaries[ps.id] || ""); }} className="text-xs font-bold bg-[#0b3a6e] text-white rounded-lg px-3 py-1.5 cursor-pointer flex items-center gap-1.5"><FileText className="w-3.5 h-3.5" /> Cédula oficial</button>
+                        <button onClick={abrirVideo} className="text-xs font-bold border border-slate-300 rounded-lg px-3 py-1.5 cursor-pointer flex items-center gap-1.5 hover:bg-slate-50"><Tv className="w-3.5 h-3.5 text-rose-600" /> Video e informe</button>
+                        <button onClick={() => handleCopyCitacion(ps)} className="text-xs font-bold border border-slate-300 rounded-lg px-2.5 py-1.5 cursor-pointer flex items-center gap-1 hover:bg-slate-50" title="Copiar el texto oficial"><Copy className="w-3.5 h-3.5" /> Copiar</button>
+                        <button onClick={() => handleOpenGoogleCalendar(ps)} className="text-xs font-bold border border-slate-300 rounded-lg px-2.5 py-1.5 cursor-pointer hover:bg-slate-50" title="Agregar a Google Calendar">Google Cal</button>
+                        <button onClick={() => handleDownloadIcs(ps)} className="text-xs font-bold border border-slate-300 rounded-lg px-2.5 py-1.5 cursor-pointer hover:bg-slate-50" title="Descargar evento .ics">.ics</button>
                       </div>
                     </div>
-
-                    {/* Coordinates & Agenda */}
-                    <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                      <div className="lg:col-span-6 flex flex-col gap-3">
-                        <div className="grid grid-cols-2 gap-2 text-xs">
-                          <div className="bg-white/5 border border-white/10 p-3 rounded-xl">
-                            <span className="text-[10px] font-bold text-amber-400 uppercase tracking-wider block">Fecha</span>
-                            <p className="font-extrabold text-white mt-0.5">{comision.proximaSesion.fecha}</p>
-                          </div>
-                          <div className="bg-white/5 border border-white/10 p-3 rounded-xl">
-                            <span className="text-[10px] font-bold text-blue-400 uppercase tracking-wider block">Horario</span>
-                            <p className="font-extrabold text-white mt-0.5">{comision.proximaSesion.hora || "10:30 a 13:00 hrs."}</p>
-                          </div>
-                        </div>
-
-                        <div className="bg-white/5 border border-white/10 p-3 rounded-xl text-xs space-y-1">
-                          <span className="text-[10px] font-bold text-emerald-400 uppercase tracking-wider block">Lugar / Sala</span>
-                          <p className="font-bold text-white">{comision.proximaSesion.lugar || "Valparaíso"}</p>
-                        </div>
-
-                        <div className="bg-white/5 border border-white/10 p-3 rounded-xl text-xs space-y-1">
-                          <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">Materia Principal</span>
-                          <p className="text-slate-200 font-medium leading-relaxed">{comision.proximaSesion.materia}</p>
-                        </div>
-                      </div>
-
-                      <div className="lg:col-span-6 flex flex-col justify-between gap-3 bg-slate-950/60 p-4 rounded-xl border border-white/10">
-                        <div>
-                          <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 flex items-center gap-1 mb-2">
-                            <ListTodo className="w-3.5 h-3.5" />
-                            <span>Pauta de la Sesión ({Array.isArray(comision.proximaSesion.tabla) ? comision.proximaSesion.tabla.length : 1} puntos)</span>
-                          </span>
-                          <div className="space-y-2 max-h-[140px] overflow-y-auto pr-1 text-xs text-slate-200">
-                            {Array.isArray(comision.proximaSesion.tabla) ? (
-                              comision.proximaSesion.tabla.map((item, idx) => (
-                                <div key={idx} className="flex items-start gap-2 bg-slate-900/80 p-2 rounded-lg border border-white/5">
-                                  <span className="font-mono text-amber-300 font-black shrink-0">{idx + 1}.</span>
-                                  <span>{renderTablaItemWithBoletinChips(item, (bId) => { setSelectedProyectoId(bId); setView("proyecto-detail"); })}</span>
-                                </div>
-                              ))
-                            ) : (
-                              <p>{comision.proximaSesion.materia}</p>
-                            )}
-                          </div>
-                        </div>
-
-                        <div className="flex items-center gap-2 pt-2 border-t border-white/10">
-                          <button
-                            onClick={() => {
-                              const ses = comision.proximaSesion;
-                              if (ses) {
-                                setSelectedSesionForSubpage(ses);
-                                setSubpageSummaryText(customSummaries[ses.id] || "");
-                              }
-                            }}
-                            className="flex-1 bg-white hover:bg-slate-100 text-slate-950 font-bold py-2 px-3 rounded-xl text-xs transition-all cursor-pointer text-center shadow-md flex items-center justify-center gap-1.5"
-                          >
-                            <FileText className="w-3.5 h-3.5 text-blue-700" />
-                            <span>Ver Cédula Oficial y Bitácora</span>
-                          </button>
-                          <button
-                            onClick={async () => {
-                              const ses = comision.proximaSesion!;
-                              setSelectedSesionForTranscript(ses);
-                              // Si la sesión no tiene aún un video YouTube asociado, se busca
-                              // en el canal oficial (mismo mecanismo que el Generador de Informes)
-                              // para que la transcripción en vivo tenga un videoId real al cual
-                              // consultar subtítulos, en vez de quedar sin video identificado.
-                              if (!ses.videoUrl) {
-                                try {
-                                  const ytRes = await fetch(`/api/comisiones/sesion/youtube-search?query=${encodeURIComponent(comision?.nombre || "Comisión")}&fecha=${encodeURIComponent(ses.fecha)}&camara=${isSenado ? "senado" : "diputados"}`);
-                                  const ytData = await ytRes.json();
-                                  const video = ytData?.videos?.[0];
-                                  if (video?.id) {
-                                    setSelectedSesionForTranscript({ ...ses, videoUrl: `https://www.youtube.com/watch?v=${video.id}` });
-                                  }
-                                } catch {}
-                              }
-                            }}
-                            className="bg-rose-600 hover:bg-rose-700 text-white font-bold py-2 px-3 rounded-xl text-xs transition-all cursor-pointer text-center shadow-md flex items-center justify-center gap-1.5"
-                            title="Ver el video oficial de la sesión y su análisis con IA"
-                          >
-                            <Tv className="w-3.5 h-3.5 text-rose-200" />
-                            <span>Video, transcripción e informe</span>
-                          </button>
-
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              ) : (
-                /* Compact Negative State Banner */
-                <div className="bg-slate-50 border border-slate-200 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 shadow-xs">
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0">
-                      <CheckCircle2 className="w-5 h-5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-bold text-slate-800">Sin citaciones futuras pendientes</h4>
-                      <p className="text-[11px] text-slate-500 leading-tight">
-                        Todas las sesiones anteriores han sido completadas y archivadas en el historial.
-                      </p>
-                    </div>
-                  </div>
-                  <button hidden
-                    onClick={handleOpenCitacionEditModal}
-                    className="bg-white hover:bg-slate-100 border border-slate-200 text-slate-700 font-bold text-xs px-3.5 py-2 rounded-xl transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs shrink-0"
-                  >
-                    <Plus className="w-3.5 h-3.5 text-blue-600" />
-                    <span>Programar Nueva Citación</span>
-                  </button>
+                    {tabla.length > 0 && (
+                      <ol className="mt-4 divide-y divide-slate-100 border border-slate-200 rounded-xl overflow-hidden">
+                        {tabla.map((item, idx) => {
+                          const k = `tabla-${idx}`;
+                          const ab = !!tablaAbierta[k];
+                          return (
+                            <li key={idx} className="px-3 py-2.5 flex gap-2.5 text-[13px] text-slate-700">
+                              <span className="font-bold text-blue-700 shrink-0">{idx + 1}.</span>
+                              <div className="min-w-0 flex-1">
+                                <div style={ab ? undefined : { display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{renderTablaItemWithBoletinChips(String(item).replace(/^\d+\.\s*/, ""), (bId) => { setSelectedProyectoId(bId); setView("proyecto-detail"); })}</div>
+                                {String(item).length > 160 && <button onClick={() => setTablaAbierta((p) => ({ ...p, [k]: !ab }))} className="text-xs font-semibold text-blue-700 cursor-pointer mt-0.5">{ab ? "ver menos" : "ver todo"}</button>}
+                              </div>
+                            </li>
+                          );
+                        })}
+                      </ol>
+                    )}
+                    {ps.invitados && (
+                      <details className="mt-3 text-[13px] text-slate-700"><summary className="cursor-pointer font-semibold text-slate-600">Invitados</summary><p className="mt-1 whitespace-pre-line">{ps.invitados}</p></details>
+                    )}
+                  </section>
+                );
+              })() : (
+                <div className="bg-white border border-slate-200 rounded-2xl p-4 text-sm text-slate-600">
+                  <b>Sin citación publicada.</b> {datosVivos ? "La comisión no tiene una próxima sesión en las citaciones oficiales leídas." : "Cargando las citaciones oficiales…"}
                 </div>
               )}
 
-              {/* 2-Column Overview Cards */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                {/* Left: Presidencia y Temas de la Comisión (5 cols) */}
-                <div className="lg:col-span-5 flex flex-col gap-4">
-                  {/* Presidencia Spotlight */}
-                  <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                      <h3 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
-                        <Award className="w-4 h-4 text-amber-500" />
-                        <span>Presidencia de la Comisión</span>
-                      </h3>
-                      <span className="text-[10px] font-bold bg-amber-100 text-amber-900 border border-amber-300 px-2 py-0.5 rounded-full uppercase">
-                        Mesa Directiva
-                      </span>
-                    </div>
-
-                    {(() => {
-                      const pres = comision.integrantes?.find(i => i.rol && i.rol.toLowerCase().includes("president")) || comision.integrantes?.[0];
-                      if (!pres) return <p className="text-xs text-slate-400">Sin presidente asignado</p>;
-                      const partyStyle = getPartyBadgeStyle(pres.partido);
-                      const initials = pres.nombre.replace(/^(Sr\.|Sra\.|Don|Doña)\s*/i, "").split(" ").filter(w => w.length > 2).slice(0, 2).map(w => w[0]).join("");
-
-                      return (
-                        <div 
-                          onClick={() => setSelectedIntegranteModal(pres)}
-                          className="flex items-center justify-between p-3 rounded-xl bg-slate-50 border border-slate-200/80 hover:border-blue-300 hover:bg-blue-50/40 transition-all cursor-pointer group"
-                        >
-                          <div className="flex items-center gap-3">
-                            <div className={`w-11 h-11 rounded-xl flex items-center justify-center font-black text-xs border shadow-xs ${partyStyle.bg} ${partyStyle.text} ${partyStyle.border}`}>
-                              {initials || "MP"}
-                            </div>
-                            <div>
-                              <h4 className="text-xs font-extrabold text-slate-900 group-hover:text-blue-700 transition-colors">
-                                {pres.nombre}
-                              </h4>
-                              <span className="text-[11px] text-slate-500 font-semibold">{pres.partido}</span>
-                            </div>
-                          </div>
-                          <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all" />
-                        </div>
-                      );
-                    })()}
-                  </div>
-
-                  {/* Competencias y Áreas Temáticas */}
-                  <div className="hidden">
-                    <h3 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5 border-b border-slate-100 pb-2.5">
-                      <Briefcase className="w-4 h-4 text-blue-600" />
-                      <span>Áreas Temáticas y Competencias</span>
-                    </h3>
-
-                    <div className="flex flex-wrap gap-1.5">
-                      {(comision.temas || [
-                        "Agricultura", "SAG", "INDAP", "Riego", "Silvicultura", "Desarrollo Rural", 
-                        "Suelo Agrícola", "Sanidad Vegetal", "Alimentos", "Parcelaciones", "Comercio Agrícola"
-                      ]).map((t, idx) => (
-                        <span 
-                          key={idx}
-                          className="text-[11px] font-bold px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200"
-                        >
-                          {t}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right: Proyectos Destacados en Tabla (7 cols) */}
-                <div className="lg:col-span-7 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between gap-4">
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                      <h3 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
-                        <FileText className="w-4 h-4 text-emerald-600" />
-                        <span>Proyectos Prioritarios en Tabla</span>
-                        <span className="bg-emerald-100 text-emerald-800 text-[10px] font-bold px-2 py-0.5 rounded-full">
-                          {comision.proyectos?.length || 0}
-                        </span>
-                      </h3>
-                      <button
-                        onClick={() => setActiveTab("proyectos")}
-                        className="text-xs font-bold text-blue-600 hover:text-blue-700 hover:underline flex items-center gap-0.5 cursor-pointer"
-                      >
-                        <span>Ver los {comision.proyectos?.length || 0} proyectos</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    <div className="space-y-2.5 max-h-[380px] overflow-y-auto pr-1">
-                      {(comision.proyectos || []).slice(0, 4).map((p, idx) => {
-                        const isEnTablaSession = comision.proximaSesion?.materia?.includes(p.id.replace(/[\.\s]/g, "")) || 
-                          comision.proximaSesion?.materia?.includes(p.id) ||
-                          (idx === 0 && comision.proximaSesion?.materia?.toLowerCase().includes("bolet"));
-
-                        return (
-                          <div
-                            key={p.id}
-                            onClick={() => { setSelectedProyectoId(p.id); setView("proyecto-detail"); }}
-                            className={`p-3 rounded-xl border transition-all cursor-pointer group shadow-2xs ${
-                              isEnTablaSession 
-                                ? "border-emerald-300 bg-emerald-50/40 hover:bg-emerald-50/70" 
-                                : "border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/20 bg-white"
-                            }`}
-                          >
-                            <div className="flex items-center justify-between gap-2 mb-1 flex-wrap">
-                              <div className="flex items-center gap-1.5">
-                                <span className="font-mono text-[11px] font-extrabold text-blue-600 bg-blue-50 px-2 py-0.5 rounded border border-blue-200">
-                                  Boletín {p.id}
-                                </span>
-                                {isEnTablaSession && (
-                                  <span className="text-[9px] font-extrabold bg-amber-100 text-amber-900 border border-amber-300 px-1.5 py-0.5 rounded uppercase flex items-center gap-1">
-                                    <Sparkles className="w-2.5 h-2.5 text-amber-600" />
-                                    <span>En Tabla Esta Semana</span>
-                                  </span>
-                                )}
-                              </div>
-                              <span className={`text-[9px] font-bold px-2 py-0.5 rounded uppercase border ${
-                                p.estado === "En discusión" || p.estado === "En sala" || p.estado === "En tramitación"
-                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
-                                  : "bg-slate-100 text-slate-700 border-slate-200"
-                              }`}>
-                                {p.estado || "Estado no informado"}
+              {/* Proyectos en tabla y últimas sesiones: una línea por elemento */}
+              {(() => {
+                const textoTabla = (() => { const ps = comision.proximaSesion; return ps ? `${ps.materia || ""} ${(Array.isArray(ps.tabla) ? ps.tabla : []).join(" ")}`.replace(/\./g, "") : ""; })();
+                const enTabla = (p: any) => !!textoTabla && textoTabla.includes(String(p.id).replace(/\./g, "").split("-")[0]);
+                const lista = (comision.proyectos || []).slice().sort((x: any, y: any) => Number(enTabla(y)) - Number(enTabla(x)) || String(y.ultimaSesion || "").localeCompare(String(x.ultimaSesion || ""))).slice(0, 6);
+                const sesiones = (comision.sesiones || []).filter(isSesionRealizada).slice(0, 6);
+                const fechaCorta = (f?: string) => f ? String(f).split("-").reverse().join("-") : "";
+                return (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                      <div className="flex items-center justify-between mb-2">
+                        <h3 className="text-sm font-bold text-slate-900">Proyectos en tabla y recientes</h3>
+                        <button onClick={() => setActiveTab("proyectos")} className="text-xs font-bold text-blue-700 hover:underline cursor-pointer">Ver los {comision.proyectos?.length || 0} ›</button>
+                      </div>
+                      {lista.length === 0 ? <p className="text-[13px] text-slate-500">{datosVivos ? "Sin proyectos informados." : "Cargando…"}</p> : (
+                        <ul className="divide-y divide-slate-100">{lista.map((p: any) => (
+                          <li key={p.id}>
+                            <button onClick={() => { setSelectedProyectoId(p.id); setView("proyecto-detail"); }} className="w-full text-left py-2 cursor-pointer hover:bg-slate-50 rounded-lg px-1">
+                              <span className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <span className="font-mono font-bold text-slate-500">{p.id}</span>
+                                {enTabla(p) && <span className="font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-1.5">En la próxima tabla</span>}
+                                {p.urgencia && !/sin urgencia|no informad/i.test(p.urgencia) && <span className="font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5">Urgencia {p.urgencia}</span>}
+                                {p.ultimaSesion && <span className="text-slate-400">última sesión {fechaCorta(p.ultimaSesion)}</span>}
                               </span>
-                            </div>
-                            <h4 className="text-xs font-bold text-slate-900 group-hover:text-emerald-700 transition-colors line-clamp-2 leading-snug">
-                              {p.titulo}
-                            </h4>
-                            <p className="text-[10px] text-slate-500 mt-1 flex items-center justify-between">
-                              <span>{p.etapa || "Etapa no informada"}</span>
-                              {p.fechaIngreso && <span className="text-slate-400">Ingreso: {p.fechaIngreso}</span>}
-                            </p>
-                          </div>
-                        );
-                      })}
-                    </div>
+                              <span className="block text-[13px] text-slate-800" style={{ display: "-webkit-box", WebkitLineClamp: 1, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{p.titulo}</span>
+                            </button>
+                          </li>
+                        ))}</ul>
+                      )}
+                    </section>
+                    <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
+                      <div className="flex items-center justify-between mb-2">
+                        <h3 className="text-sm font-bold text-slate-900">Últimas sesiones</h3>
+                        <button onClick={() => setActiveTab("sesiones")} className="text-xs font-bold text-blue-700 hover:underline cursor-pointer">Ver las {(comision.sesiones || []).filter(isSesionRealizada).length} ›</button>
+                      </div>
+                      {sesiones.length === 0 ? <p className="text-[13px] text-slate-500">{datosVivos ? "Sin sesiones registradas en el período." : "Cargando…"}</p> : (
+                        <ul className="divide-y divide-slate-100">{sesiones.map((ses) => (
+                          <li key={ses.id}>
+                            <button onClick={() => abrirVideoSesion(ses)} className="w-full text-left py-2 cursor-pointer hover:bg-slate-50 rounded-lg px-1" title="Cédula oficial, informe y transcripción">
+                              <span className="block text-[11px] font-semibold text-slate-500 capitalize">{String(ses.fecha).toLowerCase()}{ses.hora ? ` · ${ses.hora}` : ""}</span>
+                              <span className="block text-[13px] text-slate-800" style={{ display: "-webkit-box", WebkitLineClamp: 1, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{String((Array.isArray(ses.tabla) && ses.tabla[0]) || ses.materia || "Pauta no informada").replace(/^\d+\.\s*/, "").replace(/\[Parte \d+\]\s*/g, "")}</span>
+                            </button>
+                          </li>
+                        ))}</ul>
+                      )}
+                    </section>
                   </div>
-
-                  <button
-                    onClick={() => setActiveTab("proyectos")}
-                    className="w-full bg-slate-50 hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-700 hover:text-emerald-800 font-bold text-xs py-2.5 rounded-xl transition-all cursor-pointer text-center flex items-center justify-center gap-1.5"
-                  >
-                    <span>Explorar cartera completa ({comision.proyectos?.length || 0} proyectos en trámite)</span>
-                    <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              </div>
-
-              {/* Bottom: Últimas Sesiones Realizadas */}
-              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4">
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5">
-                  <h3 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
-                    <Clock className="w-4 h-4 text-blue-600" />
-                    <span>Últimas Sesiones y Acuerdos de la Comisión</span>
-                  </h3>
-                  <button
-                    onClick={() => setActiveTab("sesiones")}
-                    className="text-xs font-bold text-blue-600 hover:text-blue-700 hover:underline flex items-center gap-0.5 cursor-pointer"
-                  >
-                    <span>Ver historial ({(comision.sesiones || []).filter(isSesionRealizada).length})</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  {(comision.sesiones || []).filter(isSesionRealizada).slice(0, 2).map((ses) => (
-                    <div key={ses.id} className="p-4 rounded-xl border border-slate-200 bg-slate-50/50 flex flex-col justify-between gap-3">
-                      <div>
-                        <div className="flex items-center justify-between gap-2 mb-1.5">
-                          <span className="text-[10px] font-bold text-slate-500">{ses.fecha}</span>
-                          <span className="text-[9px] font-bold uppercase bg-blue-100 text-blue-800 px-2 py-0.5 rounded">
-                            {ses.tipo}
-                          </span>
-                        </div>
-                        <PautaSesion materia={ses.materia} maxPuntos={3} onAbrirBoletin={(b) => setSelectedProyectoId(b)} />
-                        {ses.invitados && (
-                          <p className="text-[10px] text-slate-500 mt-1 line-clamp-1">
-                            <strong>Invitados:</strong> {ses.invitados}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="flex items-center gap-2 pt-2 border-t border-slate-200/60">
-                        <button
-                          onClick={() => handleOpenSubpageForSession(ses)}
-                          className="flex-1 bg-white hover:bg-slate-100 border border-slate-200 text-slate-800 font-bold text-[11px] py-1.5 px-3 rounded-lg transition-colors cursor-pointer text-center"
-                        >
-                          Ver Citación y Bitácora
-                        </button>
-                        <button
-                          onClick={() => handleOpenCompleteSessionModal(ses)}
-                          className="bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 font-bold text-[11px] py-1.5 px-3 rounded-lg transition-colors cursor-pointer"
-                        >
-                          Acta Oficial
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
+                );
+              })()}
               <InformeComision nombre={comision.nombre} camara={isSenado ? "Senado" : "Cámara"} registro={registroComision} onAbrirBoletin={(b) => setSelectedProyectoId(b)} comisionId={comisionId} />
             </div>
           )}
