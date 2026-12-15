@@ -328,18 +328,18 @@ export default function DashboardView({
     }
   };
 
+  const [cifrasReal, setCifrasReal] = useState<{ sesionesHoy?: number; comisionesHoy?: number; activos?: number; alertas?: number }>({});
   useEffect(() => {
-    fetch("/api/dashboard")
-      .then(res => res.json())
-      .then(data => {
-        if (data.stats) setStats(data.stats);
-        if (data.alertasRecientes) setAlertas(data.alertasRecientes);
-        setLoading(false);
-      })
-      .catch(err => {
-        console.error("Error loading dashboard data:", err);
-        setLoading(false);
-      });
+    const d = new Date(); const dd = String(d.getDate()).padStart(2, "0"), mm = String(d.getMonth() + 1).padStart(2, "0");
+    const MES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"][d.getMonth()];
+    const esHoy = (f: string) => f === `${dd}/${mm}/${d.getFullYear()}` || new RegExp(`\\b0?${d.getDate()} DE ${MES} DE ${d.getFullYear()}`).test(String(f || "").toUpperCase());
+    fetch("/api/comisiones/citaciones").then((r) => r.json()).then((c) => {
+      const hoy = [...(c?.camara?.todas || c?.camara?.citaciones || []), ...(c?.senado?.citaciones || [])].filter((x: any) => esHoy(x.fecha));
+      setCifrasReal((v) => ({ ...v, sesionesHoy: hoy.length, comisionesHoy: new Set(hoy.map((x: any) => x.comisionNombre || x.comision || x.id)).size }));
+    }).catch(() => {});
+    fetch("/api/proyectos?activos=30&limit=1").then((r) => r.json()).then((x) => setCifrasReal((v) => ({ ...v, activos: Number(x?.total) || 0 }))).catch(() => {});
+    if (followedProys.length) fetch(`/api/alertas?boletines=${encodeURIComponent(followedProys.join(","))}`).then((r) => r.json()).then((a) => { const lista = Array.isArray(a) ? a : []; setAlertas(lista as any); setCifrasReal((v) => ({ ...v, alertas: lista.length })); }).catch(() => {});
+    setLoading(false);
 
     // Fetch all proyectos for follow-list resolution
     fetch("/api/proyectos?solo_vigentes=false")
@@ -365,92 +365,29 @@ export default function DashboardView({
       transition={{ duration: 0.3 }}
       className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 lg:px-8 py-5 sm:py-8 flex flex-col gap-6"
     >
-      {/* Welcome Greeting */}
-      <div>
-        <h1 className="text-3xl font-bold tracking-tight text-slate-900" id="greeting-title">
-          Hola, Ana Morales
-        </h1>
-        <p className="text-slate-500 text-sm mt-1">
-          Bienvenida a Legislación++. Este es tu resumen personalizado de la actividad legislativa en tiempo real.
-        </p>
-      </div>
-
-      {/* Bento Stats Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" id="stats-bento-grid">
-        {/* Card 1: Proyectos en sala */}
-        <div 
-          onClick={() => setView("proyectos")}
-          className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4 cursor-pointer hover:border-slate-350 hover:shadow-md transition-all group"
-          id="stat-card-proyectos"
-        >
-          <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center text-blue-600 group-hover:scale-105 transition-transform">
-            <Building2 className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-2xl font-bold text-slate-909">{stats.proyectosEnSala}</span>
-            </div>
-            <p className="text-xs font-semibold text-slate-705">Proyectos en sala</p>
-            <p className="text-[10px] text-slate-400 mt-0.5 font-medium">En Sala o Comisión</p>
-          </div>
+      {/* Encabezado (mismo estilo que Inicio): franja oscura con cifras reales */}
+      <header className="relative rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-white p-5 sm:p-7 overflow-hidden shadow-2xl border border-slate-800" id="stats-bento-grid">
+        <div className="absolute -top-24 -right-24 w-80 h-80 bg-blue-600/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-24 -left-24 w-80 h-80 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="relative z-10">
+          <span className="px-3 py-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500 text-white rounded-full text-[11px] font-black tracking-wider uppercase inline-flex shadow-md">Legislación++</span>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight mt-2" id="greeting-title">Proyectos, comisiones y Sala</h1>
         </div>
-
-        {/* Card 2: Sesiones hoy */}
-        <div 
-          onClick={() => setView("comisiones")}
-          className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4 cursor-pointer hover:border-slate-350 hover:shadow-md transition-all group"
-          id="stat-card-sesiones"
-        >
-          <div className="w-12 h-12 rounded-xl bg-slate-50 flex items-center justify-center text-emerald-600 group-hover:scale-105 transition-transform">
-            <Users className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-2xl font-bold text-slate-909">{stats.sesionesHoy}</span>
-            </div>
-            <p className="text-xs font-semibold text-slate-705">Sesiones hoy</p>
-            <p className="text-[10px] text-slate-400 mt-0.5 font-medium">En 3 comisiones</p>
-          </div>
+        <div className="relative z-10 grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 mt-5 pt-5 border-t border-slate-800/80">
+          {[
+            { t: "Sesiones hoy", v: cifrasReal.sesionesHoy ?? "…", d: cifrasReal.comisionesHoy != null ? `en ${cifrasReal.comisionesHoy} comisiones` : "cargando", c: "text-white", ir: "comisiones" },
+            { t: "Proyectos activos", v: cifrasReal.activos ?? "…", d: "tratados en comisión en 30 días", c: "text-blue-400", ir: "proyectos" },
+            { t: "Comisiones que sigues", v: followedComs.length, d: followedComs.length ? "ver abajo" : "pulsa Seguir en una comisión", c: "text-emerald-400", ir: "comisiones" },
+            { t: "Alertas", v: cifrasReal.alertas ?? (followedProys.length ? "…" : 0), d: followedProys.length ? `de ${followedProys.length} proyecto(s) que sigues` : "salen de los proyectos que sigues", c: "text-amber-400", ir: "alertas" },
+          ].map((x) => (
+            <button key={x.t} type="button" onClick={() => setView(x.ir)} className="text-left bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-3 sm:p-4 hover:bg-white/10 cursor-pointer">
+              <span className="text-[10px] uppercase text-slate-400 font-bold block">{x.t}</span>
+              <span className={`text-xl sm:text-2xl font-black block mt-0.5 ${x.c}`}>{x.v}</span>
+              <span className="text-[11px] text-slate-400 block">{x.d}</span>
+            </button>
+          ))}
         </div>
-
-        {/* Card 3: Votaciones pendientes */}
-        <div 
-          onClick={() => {
-            setView("proyectos");
-          }}
-          className="bg-white p-5 rounded-xl border border-slate-200 shadow-sm flex items-center gap-4 cursor-pointer hover:border-slate-350 hover:shadow-md transition-all group"
-          id="stat-card-votaciones"
-        >
-          <div className="w-12 h-12 rounded-xl bg-amber-50/70 flex items-center justify-center text-amber-700 group-hover:scale-105 transition-transform">
-            <Vote className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-2xl font-bold text-slate-909">{stats.votacionesPendientes}</span>
-            </div>
-            <p className="text-xs font-semibold text-slate-705">Votaciones pendientes</p>
-            <p className="text-[10px] mt-0.5 font-bold text-amber-600 uppercase tracking-tight text-[9px]">2 en esta semana</p>
-          </div>
-        </div>
-
-        {/* Card 4: Alertas activas */}
-        <div 
-          onClick={() => setView("alertas")}
-          className="bg-blue-50/60 p-5 rounded-xl border border-blue-100 shadow-xs flex items-center gap-4 cursor-pointer hover:border-blue-200 hover:shadow-sm transition-all group animate-pulse"
-          id="stat-card-alertas"
-        >
-          <div className="w-12 h-12 rounded-xl bg-blue-100 flex items-center justify-center text-blue-600 group-hover:scale-110 transition-transform">
-            <Megaphone className="w-6 h-6" />
-          </div>
-          <div>
-            <div className="flex items-baseline gap-1.5">
-              <span className="text-2xl font-bold text-blue-700">{stats.alertasActivas}</span>
-            </div>
-            <p className="text-xs font-bold text-blue-700">Alertas activas</p>
-            <p className="text-[10px] text-blue-505 mt-0.5 font-semibold text-[9px] uppercase tracking-tight">Nuevas asignaciones</p>
-          </div>
-        </div>
-      </div>
+      </header>
 
       {/* Buscador de Legislación++ (reemplaza el antiguo "Resumen Oficial del Congreso") */}
       <div className="space-y-3" id="dashboard-buscador">
