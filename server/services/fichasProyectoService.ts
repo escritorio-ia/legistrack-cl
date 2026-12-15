@@ -78,8 +78,9 @@ export async function resumenesFichas(): Promise<Map<string, Record<string, stri
   // Un solo documento (el índice) en vez de leer todas las fichas: cuida la cuota diaria de Firestore.
   const i = await leerIndice().catch(() => null);
   if (!i) return cacheResumen?.mapa || new Map();
-  if (!Object.keys(i.resumen).length && Object.keys(i.mapa).length) {
-    // Índice antiguo sin resumen: se arma una vez desde las fichas y se guarda.
+  const faltan = Object.keys(i.mapa).filter((b) => !i.resumen[b]).length;
+  if (faltan > 5) {
+    // Fichas guardadas antes de que el índice llevara resumen: se completa una vez desde las fichas y se guarda.
     const filas = await consultar({ from: [{ collectionId: "fichas_proyecto" }], select: { fields: [...CAMPOS].map((f) => ({ fieldPath: f })) }, limit: 20000 }).catch(() => []);
     for (const f of filas) i.resumen[f.id] = Object.fromEntries(Object.entries(camposAObjeto(f.datos)).map(([k, v]) => [k, String(v || "").slice(0, 160)]));
     if (filas.length) await guardarIndice(i).catch(() => undefined);

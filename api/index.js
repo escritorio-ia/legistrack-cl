@@ -13330,7 +13330,8 @@ async function resumenesFichas() {
   if (cacheResumen && Date.now() - cacheResumen.en < 15 * 60 * 1e3) return cacheResumen.mapa;
   const i = await leerIndice().catch(() => null);
   if (!i) return cacheResumen?.mapa || /* @__PURE__ */ new Map();
-  if (!Object.keys(i.resumen).length && Object.keys(i.mapa).length) {
+  const faltan = Object.keys(i.mapa).filter((b) => !i.resumen[b]).length;
+  if (faltan > 5) {
     const filas = await consultar({ from: [{ collectionId: "fichas_proyecto" }], select: { fields: [...CAMPOS].map((f) => ({ fieldPath: f })) }, limit: 2e4 }).catch(() => []);
     for (const f of filas) i.resumen[f.id] = Object.fromEntries(Object.entries(camposAObjeto(f.datos)).map(([k, v]) => [k, String(v || "").slice(0, 160)]));
     if (filas.length) await guardarIndice(i).catch(() => void 0);
@@ -21274,6 +21275,7 @@ apiRouter.get("/proyectos", async (req, res) => {
       return true;
     });
   }
+  if (!query && !(Number(activos) > 0)) filtered.sort((x, y) => String(y.fechaIngreso || "").localeCompare(String(x.fechaIngreso || "")));
   const allProyectos = Array.from(byId.values());
   const estadosCount = {
     enDiscusion: allProyectos.filter((p) => p.estado === "En discusi\xF3n").length,

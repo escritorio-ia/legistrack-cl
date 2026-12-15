@@ -411,6 +411,9 @@ apiRouter.get("/proyectos", async (req: Request, res: Response) => {
     });
   }
 
+  // Orden por defecto: los ingresados más recientemente primero (la búsqueda y "activos" ya traen su propio orden).
+  if (!query && !(Number(activos) > 0)) filtered.sort((x, y) => String(y.fechaIngreso || "").localeCompare(String(x.fechaIngreso || "")));
+
   const allProyectos = Array.from(byId.values());
   const estadosCount = {
     enDiscusion: allProyectos.filter(p => p.estado === "En discusión").length,

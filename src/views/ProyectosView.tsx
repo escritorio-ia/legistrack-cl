@@ -254,8 +254,16 @@ export default function ProyectosView({
   const [urgenciaFilter, setUrgenciaFilter] = useState("Todas");
   const [origenFilter, setOrigenFilter] = useState("Todos");
   const [soloVigentes, setSoloVigentes] = useState(true);
-  const [soloActivos, setSoloActivos] = useState(false);
+  const [soloActivos, setSoloActivos] = useState(true); // vista de trabajo diario: tratados en comisión en los últimos 30 días
   const [faseFilter, setFaseFilter] = useState("Todas");
+  const [cifrasCab, setCifrasCab] = useState<{ activos?: number; fichas?: number; seguidos: number }>(() => {
+    let seguidos = 0; try { seguidos = (JSON.parse(localStorage.getItem("followedProys") || "[]") || []).length; } catch { /* sin almacenamiento */ }
+    return { seguidos };
+  });
+  useEffect(() => {
+    fetch("/api/proyectos?activos=30&limit=1").then((r) => r.json()).then((d) => setCifrasCab((c) => ({ ...c, activos: Number(d?.total) || 0 }))).catch(() => {});
+    fetch("/api/proyectos/urgencias?boletines=").then((r) => r.json()).then((d) => setCifrasCab((c) => ({ ...c, fichas: Number(d?.conFicha) || 0 }))).catch(() => {});
+  }, []);
   // Informes financieros (DIPRES) por boletín y filtro "solo con informe financiero".
   const [ifPorBoletin, setIfPorBoletin] = useState<Record<string, { numero: string; estado: string; materia: string; pdf: string }[]> | null>(null);
   const [soloConIF, setSoloConIF] = useState(false);
@@ -357,7 +365,8 @@ export default function ProyectosView({
     if (urgenciaFilter !== "Todas") url += `&urgencia=${encodeURIComponent(urgenciaFilter)}`;
     if (origenFilter !== "Todos") url += `&origen=${encodeURIComponent(origenFilter)}`;
     if (soloConIF) url += `&con_if=true`;
-    if (soloActivos) url += `&activos=30`;
+    // Al buscar se recorre el índice completo (la vista de activos es para el trabajo diario sin búsqueda).
+    if (soloActivos && !(searchFilter || "").trim()) url += `&activos=30`;
     if (faseFilter !== "Todas") url += `&fase=${encodeURIComponent(faseFilter)}`;
 
     // Si cambian los filtros antes de que llegue la respuesta, esa respuesta atrasada se descarta.
@@ -449,31 +458,16 @@ export default function ProyectosView({
         </div>
       )}
 
-      {/* Top Title Actions bar */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-200 pb-4" id="projects-view-header">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-black text-slate-900 tracking-tight">Proyectos de Ley</h1>
-            <span className="bg-blue-100 text-blue-800 text-[10px] font-bold px-2 py-0.5 rounded-full font-mono">
-              Congreso Nacional de Chile
-            </span>
+      {/* Encabezado (mismo estilo que Inicio y comisiones): franja oscura con cifras reales */}
+      <header className="relative rounded-3xl bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950 text-white p-5 sm:p-7 overflow-hidden shadow-2xl border border-slate-800" id="projects-view-header">
+        <div className="absolute -top-24 -right-24 w-80 h-80 bg-blue-600/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-24 -left-24 w-80 h-80 bg-indigo-600/20 rounded-full blur-3xl pointer-events-none" />
+        <div className="relative z-10 flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <span className="px-3 py-1 bg-gradient-to-r from-blue-500 via-indigo-500 to-purple-500 text-white rounded-full text-[11px] font-black tracking-wider uppercase inline-flex shadow-md">Legislación++</span>
+            <h1 className="text-2xl sm:text-3xl font-black tracking-tight leading-tight mt-2">Proyectos de ley</h1>
           </div>
-          <p className="text-xs text-slate-500 mt-1">
-            Tramitación legislativa en tiempo real, expedientes parlamentarios del Senado y Cámara, quórum y análisis técnico.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button 
-            onClick={handleSyncLiveCongress}
-            disabled={isLiveSyncing}
-            className="flex items-center gap-1.5 bg-blue-50 border border-blue-200 text-blue-800 font-bold text-xs px-3.5 py-2 rounded-xl hover:bg-blue-100 transition-colors shadow-2xs cursor-pointer disabled:opacity-50"
-            title="Sincronizar y consultar proyectos en vivo desde el Congreso Nacional"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-blue-700 ${isLiveSyncing ? "animate-spin" : ""}`} />
-            <span>{isLiveSyncing ? "Sincronizando..." : "Sincronizar Congreso"}</span>
-          </button>
-
+          <div className="flex flex-wrap items-center gap-2">
           <button 
             onClick={() => {
               const q = (searchFilter || "").trim();
@@ -483,31 +477,38 @@ export default function ProyectosView({
               persistirGuardadas([{ nombre, q, estado: estadoFilter, camara: camaraFilter, materia: materiaFilter, urgencia: urgenciaFilter, origen: origenFilter, vigentes: soloVigentes, conIF: soloConIF }, ...guardadas.filter(g => g.nombre !== nombre)].slice(0, 8));
               notify("Búsqueda guardada en este navegador.");
             }}
-            className="flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 font-bold text-xs px-3.5 py-2 rounded-xl hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
+            className="flex items-center gap-1.5 bg-white/10 border border-white/20 text-white font-bold text-xs px-3 py-1.5 rounded-xl hover:bg-white/20 transition-colors cursor-pointer"
           >
-            <Bookmark className="w-3.5 h-3.5 text-slate-500" />
+            <Bookmark className="w-3.5 h-3.5 " />
             <span>Guardar Búsqueda</span>
           </button>
           
           <button 
             onClick={handleExportCSV}
-            className="flex items-center gap-1.5 bg-white border border-slate-200 text-slate-700 font-bold text-xs px-3.5 py-2 rounded-xl hover:bg-slate-50 transition-colors shadow-2xs cursor-pointer"
+            className="flex items-center gap-1.5 bg-white/10 border border-white/20 text-white font-bold text-xs px-3 py-1.5 rounded-xl hover:bg-white/20 transition-colors cursor-pointer"
             title="Exportar a planilla Excel / CSV"
           >
-            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
+            <FileSpreadsheet className="w-3.5 h-3.5 " />
             <span>Exportar CSV</span>
           </button>
 
-          <button 
-            onClick={handleExportJSON}
-            className="flex items-center gap-1.5 bg-slate-900 text-white font-bold text-xs px-3.5 py-2 rounded-xl hover:bg-slate-800 transition-colors shadow-2xs cursor-pointer"
-            title="Descargar datos en formato JSON"
-          >
-            <FileCode className="w-3.5 h-3.5 text-blue-400" />
-            <span>JSON</span>
-          </button>
+          </div>
         </div>
-      </div>
+        <div className="relative z-10 grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 mt-5 pt-5 border-t border-slate-800/80">
+          {[
+            { t: "Activos en comisión", v: cifrasCab.activos ?? "…", d: "tratados en los últimos 30 días", c: "text-white", f: () => { setSoloActivos(true); setPage(1); } },
+            { t: "En el índice oficial", v: totales.totalRepresentativo ? totales.totalRepresentativo.toLocaleString("es-CL") : "…", d: "proyectos desde 2014", c: "text-blue-400", f: () => { setSoloActivos(false); setPage(1); } },
+            { t: "Con ficha oficial", v: cifrasCab.fichas ?? "…", d: "tramitación del Senado al día", c: "text-emerald-400", f: undefined },
+            { t: "Que sigues", v: cifrasCab.seguidos, d: cifrasCab.seguidos ? "ver en Mis proyectos" : "pulsa Seguir en un proyecto", c: "text-amber-400", f: undefined },
+          ].map((x) => (
+            <button key={x.t} type="button" disabled={!x.f} onClick={x.f} className="text-left bg-white/5 backdrop-blur-md border border-white/10 rounded-2xl p-3 sm:p-4 enabled:hover:bg-white/10 enabled:cursor-pointer">
+              <span className="text-[10px] uppercase text-slate-400 font-bold block">{x.t}</span>
+              <span className={`text-xl sm:text-2xl font-black block mt-0.5 ${x.c}`}>{x.v}</span>
+              <span className="text-[11px] text-slate-400 block">{x.d}</span>
+            </button>
+          ))}
+        </div>
+      </header>
 
       {/* Main Grid: Filters & Search Left, Stats Side Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6" id="projects-main-layout">
@@ -828,7 +829,7 @@ export default function ProyectosView({
           )}
 
           {/* Bills List */}
-          <div className="flex flex-col gap-3.5" id="proyectos-feed-list">
+          <div className="flex flex-col gap-2" id="proyectos-feed-list">
             {loading ? (
               <div className="bg-white p-12 text-center text-sm text-slate-500 rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center justify-center gap-2">
                 <Clock className="w-6 h-6 animate-spin text-blue-600" />
@@ -854,196 +855,28 @@ export default function ProyectosView({
                 // El quórum solo se muestra si viene informado; no se supone "Ley Simple".
                 const quorum = proyecto.quorum || null;
 
+                const p: any = proyecto;
+                const informado = (v?: string) => !!v && !/^(no informad|sin informaci|no disponible)/i.test(v);
+                const urgente = informado(p.urgencia) && !/sin urgencia/i.test(p.urgencia);
+                const donde = informado(p.subetapa) ? p.subetapa : informado(p.etapa) ? p.etapa : informado(p.comisionActual) ? `En ${p.comisionActual}` : "";
                 return (
-                  <div
+                  <button
+                    type="button"
                     key={`${proyecto.id}-${idx}`}
-                    onClick={() => {
-                      setSelectedProyectoId(proyecto.id);
-                      setView("proyecto-detail");
-                    }}
-                    className="bg-white p-5 rounded-2xl border border-slate-200 hover:border-blue-400 hover:shadow-md cursor-pointer transition-all flex gap-4 relative group"
+                    onClick={() => { setSelectedProyectoId(proyecto.id); setView("proyecto-detail"); }}
+                    className="w-full text-left bg-white px-4 py-3 rounded-xl border border-slate-200 hover:border-blue-400 hover:shadow-sm cursor-pointer transition-all"
                     id={`bill-${proyecto.id}`}
                   >
-                    {/* Left priority column */}
-                    <div className="flex flex-col justify-start pt-1 text-amber-500">
-                      {(proyecto.urgencia !== "Sin urgencia" && proyecto.urgencia !== "No informada") ? (
-                        <span title={`Urgencia: ${proyecto.urgencia}`}>
-                          <Zap className="w-5 h-5 fill-amber-400 text-amber-500" />
-                        </span>
-                      ) : (
-                        <div className="w-5" />
-                      )}
-                    </div>
-
-                    {/* Body Content */}
-                    <div className="flex-1 flex flex-col gap-2.5">
-                      
-                      {/* Header meta badges */}
-                      <div className="flex flex-wrap items-center gap-2 text-[10px] font-semibold">
-                        <span className="bg-slate-900 text-white px-2.5 py-0.5 rounded-lg font-mono font-bold">
-                          Boletín {proyecto.id}
-                        </span>
-                        {(proyecto as any).ultimaSesion && <span className="bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 rounded-lg">Última sesión en comisión: {(proyecto as any).ultimaSesion.split("-").reverse().join("-")}</span>}
-
-                        {(() => {
-                          const ifs = ifPorBoletin?.[claveBoletinListado(proyecto.id)];
-                          if (!ifs || ifs.length === 0) return null;
-                          return (
-                            <span
-                              className="bg-emerald-50 text-emerald-800 border border-emerald-200 px-2 py-0.5 rounded-md font-bold"
-                              title={ifs.map(i => `IF N° ${i.numero}: ${i.materia}`).join("\n")}
-                            >
-                              💰 {ifs.length > 1 ? `Informes financieros (${ifs.length})` : "Informe financiero"} · IF {ifs.map(i => i.numero).join(", ")}
-                            </span>
-                          );
-                        })()}
-                        
-                        <span className="text-slate-500 flex items-center gap-1 font-medium">
-                          <Calendar className="w-3.5 h-3.5 text-slate-400" />
-                          Ingreso: {formatFechaCL(proyecto.fechaIngreso)}
-                        </span>
-
-                        {/* Quorum Badge */}
-                        {quorum && (
-                          <span className="bg-purple-50 text-purple-800 border border-purple-200 px-2 py-0.5 rounded-md font-mono font-bold flex items-center gap-1" title={quorum.descripcion || ""}>
-                            <Scale className="w-3 h-3 text-purple-600" />
-                            {quorum.tipo}
-                          </span>
-                        )}
-
-                        {/* State badge */}
-                        <span className={`px-2.5 py-0.5 rounded-full uppercase ml-auto text-[9.5px] font-extrabold border ${
-                          (function() {
-                            const e = (proyecto.estado || "").toLowerCase();
-                            if (e.includes("aprobado") || e.includes("publicado") || e.includes("promulgado") || e.includes("ley")) {
-                              return "bg-emerald-50 text-emerald-700 border-emerald-200";
-                            }
-                            if (e.includes("sala") || e.includes("discusión") || e.includes("discusion") || e.includes("urgente")) {
-                              return "bg-blue-50 text-blue-700 border-blue-200";
-                            }
-                            if (e.includes("estudio") || e.includes("comisión") || e.includes("comision") || e.includes("informe")) {
-                              return "bg-amber-50 text-amber-800 border-amber-200";
-                            }
-                            if (e.includes("archivado") || e.includes("rechazado") || e.includes("inadmisible")) {
-                              return "bg-rose-50 text-rose-700 border-rose-200";
-                            }
-                            return "bg-slate-50 text-slate-700 border-slate-200";
-                          })()
-                        }`}>
-                          {proyecto.estado}
-                        </span>
-                      </div>
-
-                      {/* Title */}
-                      <h3 className="text-sm sm:text-base font-black text-slate-900 group-hover:text-blue-700 tracking-tight leading-snug">
-                        {proyecto.titulo}
-                      </h3>
-
-                      {/* Comisión actual y Corporación */}
-                      <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-150 px-3 py-2 rounded-xl text-xs">
-                        <span className="text-slate-600 flex items-center gap-1">
-                          <Building2 className="w-3.5 h-3.5 text-blue-700 shrink-0" />
-                          <span>Comisión:</span>
-                          <strong className="text-blue-950 font-bold">{proyecto.comisionActual || proyecto.materia}</strong>
-                        </span>
-                        <span className="text-slate-300 hidden sm:inline">•</span>
-                        <span className="text-slate-600">
-                          Cámara: <strong className="text-slate-800 font-bold">{proyecto.camaraOrigen}</strong>
-                        </span>
-                        {proyecto.diasTramitacion !== undefined && (
-                          <>
-                            <span className="text-slate-300 hidden sm:inline">•</span>
-                            <span className="text-slate-500 font-mono">
-                              ⏱️ {proyecto.diasTramitacion} días en trámite
-                            </span>
-                          </>
-                        )}
-                      </div>
-
-                      {/* Origen Institucional / Patrocinio */}
-                      {proyecto.origenDetalle && (
-                        <div className={`flex flex-wrap items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs border ${
-                          proyecto.origenDetalle.tipo === "Mensaje Presidencial"
-                            ? "bg-sky-50/90 border-sky-200 text-sky-950"
-                            : "bg-slate-50 border-slate-200 text-slate-700"
-                        }`}>
-                          <span className="font-black text-[10px] uppercase font-mono tracking-wider flex items-center gap-1">
-                            {proyecto.origenDetalle.tipo === "Mensaje Presidencial" 
-                              ? "🏛️ Poder Ejecutivo:" 
-                              : "📜 Congreso Nacional:"}
-                          </span>
-                          <span className="font-bold">
-                            {proyecto.origenDetalle.patrocinadorPrincipal}
-                          </span>
-                          {proyecto.origenDetalle.ministeriosFirmantes && proyecto.origenDetalle.ministeriosFirmantes.length > 0 && (
-                            <span className="text-[10px] text-slate-600 bg-white/80 px-1.5 py-0.5 rounded border border-slate-200/80 font-medium">
-                              Ministerios: {proyecto.origenDetalle.ministeriosFirmantes.join(", ")}
-                            </span>
-                          )}
-                        </div>
-                      )}
-
-                      {/* Ficha Técnica 3 Ejes or Resumen */}
-                      {proyecto.fichaTecnica ? (
-                        <div className="bg-blue-50/40 border border-blue-100/80 rounded-xl p-3 text-xs text-slate-700 leading-relaxed flex flex-col gap-1.5">
-                          <div className="text-[9.5px] font-extrabold uppercase tracking-wider text-blue-900 flex items-center gap-1 font-mono">
-                            <span>🎯 Objeto & Ámbito:</span>
-                          </div>
-                          <p className="font-medium text-slate-700 line-clamp-2">
-                            {proyecto.fichaTecnica.objeto.replace(/^🎯\s*Objeto\s*&\s*Ámbito:\s*/i, "")}
-                          </p>
-                        </div>
-                      ) : proyecto.resumen ? (
-                        <p className="text-xs text-slate-600 line-clamp-2 leading-relaxed bg-slate-50/70 p-2.5 rounded-lg border border-slate-100">
-                          {proyecto.resumen}
-                        </p>
-                      ) : null}
-
-                      {/* Key metadata row: Authors, Urgencia, Action buttons */}
-                      <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 text-[11px]">
-                        <div className="flex flex-wrap items-center gap-2 text-slate-500">
-                          {proyecto.autores && (
-                            <span className="bg-slate-100 px-2 py-0.5 rounded text-slate-700 font-medium truncate max-w-[260px]" title={proyecto.autores}>
-                              Autores: {proyecto.autores}
-                            </span>
-                          )}
-
-                          {(proyecto.urgencia !== "Sin urgencia" && proyecto.urgencia !== "No informada") && (
-                            <span className="bg-amber-50 text-amber-800 border border-amber-200 px-2 py-0.5 rounded font-bold uppercase text-[9.5px]">
-                              ⚡ {proyecto.urgencia}
-                            </span>
-                          )}
-                        </div>
-
-                        {/* Action buttons inside card */}
-                        <div className="flex items-center gap-2 ml-auto" onClick={(e) => e.stopPropagation()}>
-                          <button
-                            onClick={() => {
-                              setSearchFilter(proyecto.materia || proyecto.titulo);
-                              setView("legislacion-comparada");
-                            }}
-                            className="text-[10.5px] font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 border border-blue-200 px-2.5 py-1 rounded-lg transition-colors flex items-center gap-1 cursor-pointer shadow-2xs"
-                            title="Buscar cómo regulan esta materia otros países"
-                          >
-                            <Globe className="w-3.5 h-3.5 text-blue-600" />
-                            <span>Derecho Comparado</span>
-                          </button>
-
-                          <button 
-                            onClick={() => {
-                              setSelectedProyectoId(proyecto.id);
-                              setView("proyecto-detail");
-                            }}
-                            className="text-[10.5px] font-bold text-slate-700 hover:text-blue-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-lg transition-colors cursor-pointer"
-                          >
-                            Ver Expediente &rsaquo;
-                          </button>
-                        </div>
-                      </div>
-
-                    </div>
-
-                  </div>
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
+                      <span className="font-mono font-bold text-slate-500">{proyecto.id}</span>
+                      {urgente && <span className="font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5">Urgencia {p.urgencia}</span>}
+                      {p.ultimaSesion && <span className="font-semibold text-blue-800 bg-blue-50 border border-blue-200 rounded px-1.5">Última sesión {String(p.ultimaSesion).split("-").reverse().join("-")}</span>}
+                      {(() => { const ifs = ifPorBoletin?.[claveBoletinListado(proyecto.id)]; return ifs?.length ? <span className="font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-1.5">Informe financiero</span> : null; })()}
+                      <span className="text-slate-400">{[informado(p.iniciativa) ? p.iniciativa : "", informado(p.camaraOrigen) ? (p.camaraOrigen === "Senado" ? "Senado" : "Cámara") : "", p.fechaIngreso ? `ingreso ${String(p.fechaIngreso).split("-").reverse().join("-")}` : ""].filter(Boolean).join(" · ")}</span>
+                    </span>
+                    <span className="block text-[14px] font-semibold text-slate-900 mt-0.5" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{proyecto.titulo}</span>
+                    {donde && <span className="block text-xs text-slate-600 mt-0.5">{donde}</span>}
+                  </button>
                 );
               })
             )}
