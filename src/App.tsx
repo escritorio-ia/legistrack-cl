@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.5
  */
 
+import ComisionesEncabezado, { claveComision, type ProximaSesionCom } from "./components/ComisionesEncabezado";
 import { useState, useEffect, useRef, useMemo } from "react";
 import Header from "./components/Header";
 import Footer from "./components/Footer";
@@ -264,6 +265,7 @@ export default function App() {
     }
   });
 
+  const [proximasCom, setProximasCom] = useState<Record<string, ProximaSesionCom>>({});
   const [followedProys, setFollowedProys] = useState<string[]>(() => {
     try {
       const saved = localStorage.getItem("followedProys");
@@ -425,24 +427,9 @@ export default function App() {
 
           return (
             <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 lg:px-8 py-5 sm:py-8 flex flex-col gap-5" id="commissions-view-root">
+              <ComisionesEncabezado total={totalCount} camara={DIPUTADOS_COMISIONES.length} senado={SENADO_COMISIONES.length} seguidas={followedComs.length} onProximas={setProximasCom} />
               {/* Header & Sub-Navigation Tabs */}
-              <div className="flex flex-col gap-4 border-b border-slate-200/80 pb-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                  <div>
-                    <h1 className="text-2xl font-black tracking-tight text-slate-900" id="commissions-index-title">
-                      Comisiones Legislativas
-                    </h1>
-                    <p className="text-xs text-slate-500 mt-1 font-medium">
-                      Mesas técnicas de trabajo legislativo de la Cámara de Diputadas y Diputados y el Senado de la República.
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2 text-xs bg-blue-50 text-blue-700 px-3 py-1.5 rounded-xl border border-blue-100 font-bold self-start sm:self-auto">
-                    <Users className="w-4 h-4 text-blue-600" />
-                    <span>Monitoreo Bicameral ({totalCount} Comisiones)</span>
-                  </div>
-                </div>
-
+              <div className="flex flex-col gap-4">
                 {/* Primary Sub-Tabs */}
                 <div className="flex flex-wrap items-center gap-1.5 bg-slate-100 p-1 rounded-2xl border border-slate-200">
                   <button
@@ -647,9 +634,9 @@ export default function App() {
                                 {c.nombre}
                               </h3>
 
-                              <p className="text-[11px] text-slate-500 line-clamp-2 leading-relaxed font-normal">
-                                {c.descripcion}
-                              </p>
+                              {(() => { const px = proximasCom[`${c.chamber}|${claveComision(c.nombre)}`]; return px
+                                ? <p className={`text-[11px] font-semibold ${px.hoy ? "text-emerald-700" : "text-slate-600"}`}>{px.hoy ? "Sesiona hoy" : "Próxima sesión"}: {px.hoy ? "" : px.fecha}{px.hora ? `${px.hoy ? "" : " · "}${px.hora}` : ""}</p>
+                                : <p className="text-[11px] text-slate-400">Sin citación publicada esta semana</p>; })()}
 
                               {president && (
                                 <div className="text-[10px] text-slate-600 bg-slate-50 p-2 rounded-xl border border-slate-100 flex items-center justify-between">
@@ -664,8 +651,8 @@ export default function App() {
                             </div>
 
                             <div className="flex items-center justify-between pt-2 border-t border-slate-100 text-[11px]">
-                              <span className="font-mono text-slate-500 text-[10px] font-bold">
-                                {comisionesStats[c.nombre]?.proyectosContados ?? "—"} Proyectos
+                              <span className="text-slate-500 text-[10px] font-bold">
+                                {comisionesStats[c.nombre]?.proyectosContados != null ? `${comisionesStats[c.nombre]!.proyectosContados} proyectos` : ""}
                               </span>
                               <span className="text-blue-600 font-bold group-hover:underline flex items-center gap-0.5">
                                 <span>Ver detalle</span>
@@ -766,9 +753,9 @@ export default function App() {
                               {c.nombre}
                             </h4>
 
-                            <p className="text-[11px] text-slate-500 line-clamp-2">
-                              {c.descripcion}
-                            </p>
+                            {(() => { const px = proximasCom[`${c.chamber}|${claveComision(c.nombre)}`]; return px
+                              ? <p className={`text-[11px] font-semibold ${px.hoy ? "text-emerald-700" : "text-slate-600"}`}>{px.hoy ? "Sesiona hoy" : "Próxima sesión"}: {px.hoy ? "" : px.fecha}{px.hora ? `${px.hoy ? "" : " · "}${px.hora}` : ""}</p>
+                              : <p className="text-[11px] text-slate-400">Sin citación publicada esta semana</p>; })()}
 
                             <div className="flex items-center justify-between pt-2 border-t border-slate-200/60 text-[11px]">
                               <span className="text-blue-600 font-bold group-hover:underline flex items-center gap-0.5">
