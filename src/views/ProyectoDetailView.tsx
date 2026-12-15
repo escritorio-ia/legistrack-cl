@@ -63,6 +63,7 @@ import { formatFechaCL, parseFechaSesion } from "../utils/dateUtils";
 import MinutaEjecutivaModal from "../components/MinutaEjecutivaModal";
 import TerritorialImpactPanel from "../components/TerritorialImpactPanel";
 import NotasColaborativasDrawer from "../components/NotasColaborativasDrawer";
+import RecorridoTramitacion from "../components/RecorridoTramitacion";
 import { getSesionesVinculadasDeProyecto, saveSesionVinculadaAProyecto, SesionVinculadaProyecto, getResumenIFDeProyecto, saveResumenIFDeProyecto, getGuardadoProyecto, saveGuardadoProyecto, claveComision } from "../services/firebaseService";
 
 interface ProyectoDetailViewProps {
@@ -990,14 +991,7 @@ export default function ProyectoDetailView({
             <span>{isSyncing ? "Actualizando…" : "Actualizar"}</span>
           </button>
 
-          <button 
-            onClick={() => setIsNotesDrawerOpen(true)}
-            className="flex items-center gap-1.5 font-bold text-xs px-3.5 py-2 rounded-xl border border-blue-200 bg-blue-50 text-blue-800 hover:bg-blue-100 shadow-2xs transition-all cursor-pointer"
-            title="Abrir Notas Colaborativas en Cloud con Firebase"
-          >
-            <Building2 className="w-3.5 h-3.5 text-blue-600" />
-            <span>Notas del equipo</span>
-          </button>
+          
 
 
 
@@ -1478,7 +1472,10 @@ export default function ProyectoDetailView({
             {/* 2. Tramitacion Tab */}
             {activeTab === "tramitacion" && (
               <>
+              <RecorridoTramitacion proyecto={proyecto} />
+              <details className="mt-4"><summary className="cursor-pointer text-sm font-semibold text-slate-600">Vista anterior de la tramitación</summary>
               <LineaTiempoBoletin proyecto={proyecto} votacionesCamara={camaraOficial?.votaciones || []} etapas={getTramiteStages(proyecto)} />
+              </details>
               </>
             )}
 

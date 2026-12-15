@@ -2218,7 +2218,6 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                     </button>
                   );
                 })()}
-                <button onClick={() => setIsNotesDrawerOpen(true)} className="font-bold text-xs px-3 py-1.5 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white cursor-pointer flex items-center gap-1.5"><MessageSquare className="w-3.5 h-3.5" /> Notas del equipo</button>
                 <a href={comision.officialUrl || (isSenado ? "https://www.senado.cl/actividad-legislativa/comisiones" : "https://www.camara.cl/legislacion/comisiones/comisiones_permanentes.aspx")} target="_blank" rel="noopener noreferrer" className="font-bold text-xs px-3 py-1.5 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white flex items-center gap-1.5">{isSenado ? "senado.cl" : "camara.cl"} <ExternalLink className="w-3.5 h-3.5" /></a>
                 <button onClick={handleRefreshOfficialData} disabled={refreshingOfficial} title="Volver a leer los datos oficiales" className="font-bold text-xs px-2.5 py-1.5 rounded-xl border border-white/20 bg-white/10 hover:bg-white/20 text-white cursor-pointer disabled:opacity-50"><RotateCcw className={`w-3.5 h-3.5 ${refreshingOfficial ? "animate-spin" : ""}`} /></button>
               </div>
