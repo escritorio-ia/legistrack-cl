@@ -281,6 +281,17 @@ apiRouter.get("/proyectos", async (req: Request, res: Response) => {
     }
   } catch { /* sin fichas guardadas: queda el listado */ }
 
+  // Comisión de ingreso según el sufijo oficial del número de boletín (convención de la Cámara y el Senado).
+  {
+    const { MATERIA_COMISION_MAP } = await import("../../src/utils/proyectosResolver");
+    for (const [k, p] of byId) {
+      if (p.materia && !/^(no informad|sin clasificar)/i.test(p.materia)) continue;
+      const suf = (String(p.id).split("-")[1] || "").padStart(2, "0");
+      const m = MATERIA_COMISION_MAP[suf];
+      if (m) byId.set(k, { ...p, materia: m.materia });
+    }
+  }
+
   let filtered = Array.from(byId.values());
 
   if (solo_vigentes === "true") {
@@ -383,11 +394,7 @@ apiRouter.get("/proyectos", async (req: Request, res: Response) => {
   }
 
   if (materia && materia !== "Todas") {
-    const mNorm = String(materia).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    filtered = filtered.filter(p => {
-      const normMat = (p.materia || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      return normMat.includes(mNorm);
-    });
+    filtered = filtered.filter(p => (p.materia || "") === String(materia));
   }
 
   if (urgencia && urgencia !== "Todas") {
@@ -432,6 +439,10 @@ apiRouter.get("/proyectos", async (req: Request, res: Response) => {
   for (const p of allProyectos) {
     materiaCounts.set(p.materia, (materiaCounts.get(p.materia) || 0) + 1);
   }
+  const materiasTodas = Array.from(materiaCounts.entries()).map(([nombre, cuenta]) => ({ nombre, cuenta })).sort((a, b) => b.cuenta - a.cuenta);
+  const estadoCounts = new Map<string, number>();
+  for (const p of allProyectos) if (p.estado && !/^(no informad|sin informaci)/i.test(p.estado)) estadoCounts.set(p.estado, (estadoCounts.get(p.estado) || 0) + 1);
+  const estadosDisponibles = Array.from(estadoCounts.entries()).map(([nombre, cuenta]) => ({ nombre, cuenta })).sort((a, b) => b.cuenta - a.cuenta).slice(0, 20);
   const materiasPrincipales = Array.from(materiaCounts.entries())
     .map(([nombre, cuenta]) => ({ nombre, cuenta }))
     .sort((a, b) => b.cuenta - a.cuenta)
@@ -451,7 +462,9 @@ apiRouter.get("/proyectos", async (req: Request, res: Response) => {
     resultados: pagedResultados,
     stats: {
       estados: estadosCount,
-      materiasPrincipales
+      materiasPrincipales,
+      materias: materiasTodas,
+      estadosDisponibles
     }
   });
 });

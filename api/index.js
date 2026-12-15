@@ -9771,8 +9771,29 @@ var init_sesionesCamaraService = __esm({
 });
 
 // src/utils/proyectosResolver.ts
+var proyectosResolver_exports = {};
+__export(proyectosResolver_exports, {
+  MATERIA_COMISION_MAP: () => MATERIA_COMISION_MAP,
+  cleanBulletin: () => cleanBulletin,
+  esPatronBoletin: () => esPatronBoletin,
+  findPreloadedProyecto: () => findPreloadedProyecto,
+  formatBulletinNumber: () => formatBulletinNumber,
+  generateDynamicProyecto: () => generateDynamicProyecto,
+  getAllMasterProyectos: () => getAllMasterProyectos,
+  indiceOficialRegistrado: () => indiceOficialRegistrado,
+  proyectoDesdeIndice: () => proyectoDesdeIndice,
+  registrarIndiceOficial: () => registrarIndiceOficial,
+  resolveProyecto: () => resolveProyecto
+});
 function cleanBulletin(id) {
   return id.replace(/[\.\s]/g, "").trim().toLowerCase();
+}
+function esPatronBoletin(raw) {
+  const q = (raw || "").trim();
+  if (!q) return false;
+  if (!/^[\d.\-\s]+$/.test(q)) return false;
+  const soloNumeros = q.replace(/[^0-9]/g, "");
+  return soloNumeros.length >= 3;
 }
 function proyectoDesdeIndice(x) {
   const { formatted, baseNum } = formatBulletinNumber(x[0]);
@@ -21156,6 +21177,15 @@ apiRouter.get("/proyectos", async (req, res) => {
     }
   } catch {
   }
+  {
+    const { MATERIA_COMISION_MAP: MATERIA_COMISION_MAP2 } = await Promise.resolve().then(() => (init_proyectosResolver(), proyectosResolver_exports));
+    for (const [k, p] of byId) {
+      if (p.materia && !/^(no informad|sin clasificar)/i.test(p.materia)) continue;
+      const suf = (String(p.id).split("-")[1] || "").padStart(2, "0");
+      const m = MATERIA_COMISION_MAP2[suf];
+      if (m) byId.set(k, { ...p, materia: m.materia });
+    }
+  }
   let filtered = Array.from(byId.values());
   if (solo_vigentes === "true") {
     filtered = filtered.filter((p) => !p.estado.toLowerCase().includes("archivado") && !p.estado.toLowerCase().includes("rechazado"));
@@ -21250,11 +21280,7 @@ apiRouter.get("/proyectos", async (req, res) => {
     filtered = filtered.filter((p) => p.camaraOrigen.toLowerCase() === String(camara).toLowerCase());
   }
   if (materia && materia !== "Todas") {
-    const mNorm = String(materia).toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-    filtered = filtered.filter((p) => {
-      const normMat = (p.materia || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-      return normMat.includes(mNorm);
-    });
+    filtered = filtered.filter((p) => (p.materia || "") === String(materia));
   }
   if (urgencia && urgencia !== "Todas") {
     filtered = filtered.filter((p) => p.urgencia.toLowerCase().includes(String(urgencia).toLowerCase()));
@@ -21293,6 +21319,10 @@ apiRouter.get("/proyectos", async (req, res) => {
   for (const p of allProyectos) {
     materiaCounts.set(p.materia, (materiaCounts.get(p.materia) || 0) + 1);
   }
+  const materiasTodas = Array.from(materiaCounts.entries()).map(([nombre, cuenta]) => ({ nombre, cuenta })).sort((a, b) => b.cuenta - a.cuenta);
+  const estadoCounts = /* @__PURE__ */ new Map();
+  for (const p of allProyectos) if (p.estado && !/^(no informad|sin informaci)/i.test(p.estado)) estadoCounts.set(p.estado, (estadoCounts.get(p.estado) || 0) + 1);
+  const estadosDisponibles = Array.from(estadoCounts.entries()).map(([nombre, cuenta]) => ({ nombre, cuenta })).sort((a, b) => b.cuenta - a.cuenta).slice(0, 20);
   const materiasPrincipales = Array.from(materiaCounts.entries()).map(([nombre, cuenta]) => ({ nombre, cuenta })).sort((a, b) => b.cuenta - a.cuenta).slice(0, 6);
   const pageNum = Math.max(1, parseInt(String(page)) || 1);
   const limitNum = Math.max(1, Math.min(100, parseInt(String(limit)) || 10));
@@ -21307,7 +21337,9 @@ apiRouter.get("/proyectos", async (req, res) => {
     resultados: pagedResultados,
     stats: {
       estados: estadosCount,
-      materiasPrincipales
+      materiasPrincipales,
+      materias: materiasTodas,
+      estadosDisponibles
     }
   });
 });

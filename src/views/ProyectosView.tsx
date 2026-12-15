@@ -256,6 +256,8 @@ export default function ProyectosView({
   const [soloVigentes, setSoloVigentes] = useState(true);
   const [soloActivos, setSoloActivos] = useState(true); // vista de trabajo diario: tratados en comisión en los últimos 30 días
   const [faseFilter, setFaseFilter] = useState("Todas");
+  const [masFiltros, setMasFiltros] = useState(false);
+  const [estadosDisponibles, setEstadosDisponibles] = useState<{ nombre: string; cuenta: number }[]>([]);
   const [cifrasCab, setCifrasCab] = useState<{ activos?: number; fichas?: number; seguidos: number }>(() => {
     let seguidos = 0; try { seguidos = (JSON.parse(localStorage.getItem("followedProys") || "[]") || []).length; } catch { /* sin almacenamiento */ }
     return { seguidos };
@@ -384,7 +386,8 @@ export default function ProyectosView({
           setTotalPages(data.totalPages || Math.ceil(resultadosList.length / limit) || 1);
           if (data.stats) {
             setTotales(data.stats.estados);
-            setMaterias(data.stats.materiasPrincipales || []);
+            setMaterias(data.stats.materias || data.stats.materiasPrincipales || []);
+            setEstadosDisponibles(data.stats.estadosDisponibles || []);
           }
         }
       })
@@ -553,31 +556,6 @@ export default function ProyectosView({
               </button>
             </form>
 
-            {/* Quick Topic Chips */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-              <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-slate-400 font-mono flex items-center gap-1 shrink-0 mr-1">
-                <Sparkles className="w-3 h-3 text-amber-500" /> Materias:
-              </span>
-              {QUICK_TOPICS.map((topic) => (
-                <button
-                  key={topic.label}
-                  onClick={() => {
-                    setSearchFilter(topic.query);
-                    setPage(1);
-                    setSearchExecution(prev => prev + 1);
-                  }}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all shrink-0 cursor-pointer border flex items-center gap-1 ${
-                    searchFilter.toLowerCase().includes(topic.query.toLowerCase())
-                      ? "bg-blue-50 border-blue-300 text-blue-800 font-bold"
-                      : "bg-slate-50 border-slate-200 text-slate-600 hover:bg-slate-100"
-                  }`}
-                >
-                  <span>{topic.icon}</span>
-                  <span>{topic.label}</span>
-                </button>
-              ))}
-            </div>
-
             {/* Búsquedas guardadas en este navegador */}
             {guardadas.length > 0 && (
               <div className="flex flex-wrap items-center gap-1.5 text-xs" id="busquedas-guardadas">
@@ -606,181 +584,57 @@ export default function ProyectosView({
               </div>
             )}
 
-            {/* Selects Row */}
+            {/* Filtros: los de uso diario a la vista; el resto en "Más filtros" */}
             <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100" id="filter-selects-row">
-              
-              {/* Estado Select */}
-              <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
-                <span className="text-slate-400 font-bold mr-1.5 text-[10px] uppercase font-mono">Estado:</span>
-                <select 
-                  className="bg-transparent border-none text-slate-800 font-bold p-0 focus:ring-0 focus:outline-none cursor-pointer text-xs"
-                  value={estadoFilter}
-                  onChange={(e) => { setEstadoFilter(e.target.value); setPage(1); }}
-                  id="filter-select-estado"
-                >
-                  <option value="Todos">Todos</option>
-                  <option value="En discusión">En discusión</option>
-                  <option value="En sala">En sala</option>
-                  <option value="En estudio">En estudio (Comisión)</option>
-                  <option value="Publicado">Publicados / Ley</option>
-                </select>
-              </div>
-              {estadoFilter !== "Todos" && (
-                <p className="basis-full text-[11px] text-slate-500 leading-snug -mt-0.5" id="filter-estado-descripcion">
-                  {{
-                    "En discusión": "Proyectos en tramitación: ya ingresaron y siguen su camino en el Congreso (comisión, Sala o cámara revisora).",
-                    "En sala": "Proyectos cuyo informe de comisión ya pasó a la Sala, donde se debate y vota en general o en particular.",
-                    "En estudio": "Proyectos que se están analizando en una comisión, antes de que emita su informe y pase a la Sala.",
-                    "Publicado": "Proyectos que terminaron su tramitación: aprobados, promulgados y publicados como ley.",
-                  }[estadoFilter] || ""}
-                </p>
-              )}
-
-              {/* Cámara Select */}
-              <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
-                <span className="text-slate-400 font-bold mr-1.5 text-[10px] uppercase font-mono">Cámara:</span>
-                <select 
-                  className="bg-transparent border-none text-slate-800 font-bold p-0 focus:ring-0 focus:outline-none cursor-pointer text-xs"
-                  value={camaraFilter}
-                  onChange={(e) => { setCamaraFilter(e.target.value); setPage(1); }}
-                  id="filter-select-camara"
-                >
-                  <option value="Todas">Todas</option>
-                  <option value="Diputados">Diputados</option>
-                  <option value="Senado">Senado</option>
-                </select>
-              </div>
-
-              {/* Urgencia Select */}
-              <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
-                <span className="text-slate-400 font-bold mr-1.5 text-[10px] uppercase font-mono">Urgencia:</span>
-                <select 
-                  className="bg-transparent border-none text-slate-800 font-bold p-0 focus:ring-0 focus:outline-none cursor-pointer text-xs"
-                  value={urgenciaFilter}
-                  onChange={(e) => { setUrgenciaFilter(e.target.value); setPage(1); }}
-                  id="filter-select-urgencia"
-                >
-                  <option value="Todas">Todas</option>
-                  <option value="Discusión Inmediata">Discusión Inmediata</option>
-                  <option value="Suma">Suma</option>
-                  <option value="Simple">Simple</option>
-                  <option value="Sin urgencia">Sin urgencia</option>
-                  <option value="No informada">No informada</option>
-                </select>
-              </div>
-
-              {/* Materia / Comisión Select */}
-              <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
-                <span className="text-slate-400 font-bold mr-1.5 text-[10px] uppercase font-mono">Comisión:</span>
-                <select 
-                  className="bg-transparent border-none text-slate-800 font-bold p-0 focus:ring-0 focus:outline-none cursor-pointer text-xs"
-                  value={materiaFilter}
-                  onChange={(e) => { setMateriaFilter(e.target.value); setPage(1); }}
-                  id="filter-select-materia"
-                >
-                  <option value="Todas">Todas</option>
-                  <option value="Trabajo">Trabajo y Previsión</option>
-                  <option value="Hacienda">Hacienda</option>
-                  <option value="Constitución">Constitución y Justicia</option>
-                  <option value="Seguridad">Seguridad Ciudadana</option>
-                  <option value="Salud">Salud</option>
-                  <option value="Educación">Educación</option>
-                  <option value="Medio Ambiente">Medio Ambiente</option>
-                </select>
-              </div>
-
-              {/* Origen de la Iniciativa Select */}
-              <div className="flex items-center bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs">
-                <span className="text-slate-400 font-bold mr-1.5 text-[10px] uppercase font-mono">Iniciativa:</span>
-                <select 
-                  className="bg-transparent border-none text-slate-800 font-bold p-0 focus:ring-0 focus:outline-none cursor-pointer text-xs"
-                  value={origenFilter}
-                  onChange={(e) => { setOrigenFilter(e.target.value); setPage(1); }}
-                  id="filter-select-origen"
-                >
-                  <option value="Todos">Todas las Iniciativas</option>
-                  <option value="Mensaje">🏛️ Mensaje Presidencial (Poder Ejecutivo)</option>
-                  <option value="Moción">📜 Moción Parlamentaria (Congreso Nacional)</option>
-                </select>
-              </div>
-
-              {/* Solo Vigentes Toggle */}
-              <button
-                type="button"
-                onClick={() => {
-                  setSoloVigentes(!soloVigentes);
-                  setPage(1);
-                }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition duration-200 border cursor-pointer ${
-                  soloVigentes 
-                    ? "bg-emerald-50 border-emerald-300 text-emerald-800" 
-                    : "bg-slate-100 border-slate-200 text-slate-500 hover:bg-slate-200"
-                }`}
-                title={soloVigentes ? "Mostrando solo proyectos activos en tramitación" : "Mostrando todos los proyectos"}
-                id="toggle-solo-vigentes-btn"
-              >
-                <span className={`w-2 h-2 rounded-full ${soloVigentes ? "bg-emerald-500 animate-pulse" : "bg-slate-400"}`}></span>
-                <span>{soloVigentes ? "Solo Vigentes" : "Todos (Incluye Leyes)"}</span>
+              <button type="button" onClick={() => { setSoloActivos(!soloActivos); setPage(1); }}
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer ${soloActivos ? "bg-blue-600 border-blue-700 text-white" : "bg-white border-slate-200 text-slate-600 hover:bg-slate-50"}`}
+                title="Tratados en alguna comisión en los últimos 30 días (registro oficial). Al buscar se recorre el índice completo.">
+                Activos (30 días)
               </button>
-
-              {/* Fase oficial (etapa y subetapa de la ficha de tramitación) */}
-              <select
-                value={faseFilter}
-                onChange={(e) => { setFaseFilter(e.target.value); setPage(1); }}
-                className="bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer"
-                title="Fase según la ficha oficial de tramitación. Los proyectos sin ficha todavía no aparecen al filtrar."
-                id="filter-select-fase"
-              >
+              <select value={faseFilter} onChange={(e) => { setFaseFilter(e.target.value); setPage(1); }} className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer" title="Fase según la ficha oficial de tramitación" id="filter-select-fase">
                 <option value="Todas">Fase: todas</option>
                 {["Primer informe de comisión", "Segundo informe de comisión", "Discusión en Sala", "Comisión Mixta", "Trámite final (veto, TC, promulgación)", "Terminado"].map((f) => <option key={f} value={f}>{f}</option>)}
               </select>
-
-              {/* Solo tratados en comisión en los últimos 30 días (registro oficial) */}
-              <button
-                type="button"
-                onClick={() => { setSoloActivos(!soloActivos); setPage(1); }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition duration-200 border cursor-pointer ${soloActivos ? "bg-blue-600 border-blue-700 text-white" : "bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200"}`}
-                title="Solo proyectos tratados en alguna comisión en los últimos 30 días, del más reciente al más antiguo"
-              >
-                <span>Activos en comisión (30 días)</span>
+              <select value={urgenciaFilter} onChange={(e) => { setUrgenciaFilter(e.target.value); setPage(1); }} className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer" id="filter-select-urgencia">
+                <option value="Todas">Urgencia: todas</option>
+                <option value="Discusión Inmediata">Discusión inmediata</option>
+                <option value="Suma">Suma</option>
+                <option value="Simple">Simple</option>
+              </select>
+              <select value={camaraFilter} onChange={(e) => { setCamaraFilter(e.target.value); setPage(1); }} className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer" id="filter-select-camara">
+                <option value="Todas">Origen: ambas cámaras</option>
+                <option value="Diputados">Cámara de Diputados</option>
+                <option value="Senado">Senado</option>
+              </select>
+              <button type="button" onClick={() => setMasFiltros(!masFiltros)} className="px-3 py-1.5 rounded-lg text-xs font-bold border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 cursor-pointer">
+                {masFiltros ? "Menos filtros" : `Más filtros${[estadoFilter !== "Todos", materiaFilter !== "Todas", origenFilter !== "Todos", !soloVigentes, soloConIF].filter(Boolean).length ? ` (${[estadoFilter !== "Todos", materiaFilter !== "Todas", origenFilter !== "Todos", !soloVigentes, soloConIF].filter(Boolean).length})` : ""}`}
               </button>
-
-              {/* Solo con informe financiero (DIPRES) */}
-              <button
-                type="button"
-                disabled={!ifPorBoletin}
-                onClick={() => { setSoloConIF(!soloConIF); setPage(1); }}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition duration-200 border cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                  soloConIF ? "bg-emerald-600 border-emerald-700 text-white" : "bg-slate-100 border-slate-200 text-slate-600 hover:bg-slate-200"
-                }`}
-                title={ifPorBoletin ? "Mostrar solo proyectos con informe financiero de la DIPRES" : "Cargando informes financieros de la DIPRES…"}
-              >
-                <span>💰</span>
-                <span>Con informe financiero</span>
-              </button>
-
-              <button 
-                onClick={() => {
-                  setEstadoFilter("Todos");
-                  setCamaraFilter("Todas");
-                  setMateriaFilter("Todas");
-                  setUrgenciaFilter("Todas");
-                  setOrigenFilter("Todos");
-                  setSoloVigentes(true);
-                  setSoloConIF(false);
-                  setSoloActivos(false);
-                  setFaseFilter("Todas");
-                  setSearchFilter("");
-                  setPage(1);
-                  setSearchExecution(prev => prev + 1);
-                }}
-                className="text-[11px] text-slate-400 hover:text-slate-700 font-bold uppercase ml-auto cursor-pointer"
-                id="reset-filters-btn"
-              >
-                Limpiar filtros{filtrosActivos > 0 ? ` (${filtrosActivos})` : ""}
-              </button>
+              {filtrosActivos > 0 && (
+                <button type="button" id="reset-filters-btn" onClick={() => {
+                  setEstadoFilter("Todos"); setCamaraFilter("Todas"); setMateriaFilter("Todas"); setUrgenciaFilter("Todas"); setOrigenFilter("Todos");
+                  setSoloVigentes(true); setSoloConIF(false); setSoloActivos(false); setFaseFilter("Todas"); setSearchFilter(""); setPage(1); setSearchExecution((prev) => prev + 1);
+                }} className="text-xs font-bold text-slate-500 hover:text-slate-900 cursor-pointer px-1">Limpiar ({filtrosActivos})</button>
+              )}
             </div>
-
+            {masFiltros && (
+              <div className="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl p-2.5">
+                <select value={materiaFilter} onChange={(e) => { setMateriaFilter(e.target.value); setPage(1); }} className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer" title="Comisión a la que se dio cuenta al ingresar (sufijo oficial del número de boletín)" id="filter-select-materia">
+                  <option value="Todas">Comisión de ingreso: todas</option>
+                  {materias.filter((m) => m.nombre && !/^(no informad|sin clasificar)/i.test(m.nombre)).map((m) => <option key={m.nombre} value={m.nombre}>{m.nombre} ({m.cuenta.toLocaleString("es-CL")})</option>)}
+                </select>
+                <select value={estadoFilter} onChange={(e) => { setEstadoFilter(e.target.value); setPage(1); }} className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer" title="Estado según la ficha oficial" id="filter-select-estado">
+                  <option value="Todos">Estado: todos</option>
+                  {estadosDisponibles.map((x) => <option key={x.nombre} value={x.nombre}>{x.nombre} ({x.cuenta})</option>)}
+                </select>
+                <select value={origenFilter} onChange={(e) => { setOrigenFilter(e.target.value); setPage(1); }} className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700 cursor-pointer" id="filter-select-origen">
+                  <option value="Todos">Iniciativa: todas</option>
+                  <option value="Mensaje">Mensaje (Ejecutivo)</option>
+                  <option value="Moción">Moción (parlamentaria)</option>
+                </select>
+                <label className="text-xs font-semibold text-slate-700 flex items-center gap-1.5 cursor-pointer"><input type="checkbox" checked={!soloVigentes} onChange={() => { setSoloVigentes(!soloVigentes); setPage(1); }} /> Incluir archivados y rechazados</label>
+                <label className={`text-xs font-semibold flex items-center gap-1.5 ${ifPorBoletin ? "text-slate-700 cursor-pointer" : "text-slate-400"}`}><input type="checkbox" disabled={!ifPorBoletin} checked={soloConIF} onChange={() => { setSoloConIF(!soloConIF); setPage(1); }} /> Solo con informe financiero (DIPRES)</label>
+              </div>
+            )}
           </div>
 
           {/* Counts Info & Sort Bar */}
@@ -992,7 +846,7 @@ export default function ProyectosView({
               {materias.length === 0 ? (
                 <div className="text-center text-xs text-slate-400 py-3">Cargando materias…</div>
               ) : (
-                materias.map((m) => {
+                materias.filter((m) => !/^(no informad|sin clasificar)/i.test(m.nombre)).slice(0, 6).map((m) => {
                   const maxVal = Math.max(1, ...materias.map(x => x.cuenta));
                   const percent = Math.floor((m.cuenta / maxVal) * 100);
                   return (
