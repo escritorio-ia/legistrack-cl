@@ -58,10 +58,8 @@ import LineaTiempoBoletin from "../components/LineaTiempoBoletin";
 import HistorialProyecto from "../components/HistorialProyecto";
 import TranscripcionesProyecto from "../components/TranscripcionesProyecto";
 import { parseFechaFlexible, diasEntre, detectTramite, etapaActual, ultimoMovimiento } from "../utils/tramitacion";
-import SimuladorQuorum from "../components/SimuladorQuorum";
 import { formatFechaCL, parseFechaSesion } from "../utils/dateUtils";
 import MinutaEjecutivaModal from "../components/MinutaEjecutivaModal";
-import TerritorialImpactPanel from "../components/TerritorialImpactPanel";
 import NotasColaborativasDrawer from "../components/NotasColaborativasDrawer";
 import RecorridoTramitacion from "../components/RecorridoTramitacion";
 import { getSesionesVinculadasDeProyecto, saveSesionVinculadaAProyecto, SesionVinculadaProyecto, getResumenIFDeProyecto, saveResumenIFDeProyecto, getGuardadoProyecto, saveGuardadoProyecto, claveComision } from "../services/firebaseService";
@@ -268,7 +266,7 @@ export default function ProyectoDetailView({
 }: ProyectoDetailViewProps) {
   const [proyecto, setProyecto] = useState<Proyecto>(() => resolveProyecto(proyectoId));
   const [loading, setLoading] = useState(false);
-  const [activeTab, setActiveTab] = useState<"resumen" | "tramitacion" | "comisiones" | "territorial" | "documentos" | "votaciones" | "comparado" | "indicaciones" | "relacionados" | "informes-bcn" | "simulador-quorum">("resumen");
+  const [activeTab, setActiveTab] = useState<"resumen" | "tramitacion" | "comisiones" | "documentos" | "votaciones" | "comparado" | "indicaciones" | "relacionados" | "informes-bcn">("resumen");
   const [isDiffModalOpen, setIsDiffModalOpen] = useState(false);
   const [isFichaModalOpen, setIsFichaModalOpen] = useState(false);
   const [isNotesDrawerOpen, setIsNotesDrawerOpen] = useState(false);
@@ -1144,7 +1142,7 @@ export default function ProyectoDetailView({
             const GRUPOS: { titulo: string; tabs: { id: string; nombre: string }[] }[] = [
               { titulo: "Historial", tabs: [{ id: "resumen", nombre: "Resumen" }, { id: "tramitacion", nombre: "Tramitación oficial" }, { id: "comisiones", nombre: "Por comisión" }] },
               { titulo: "Texto y comparado", tabs: [{ id: "comparado", nombre: "Comparado" }, { id: "indicaciones", nombre: "Indicaciones" }] },
-              { titulo: `Votaciones${proyecto.votaciones.length > 0 ? ` (${proyecto.votaciones.length})` : ""}`, tabs: [{ id: "votaciones", nombre: "Votaciones" }] },
+              { titulo: `Votaciones${(proyecto.votaciones.length + (camaraOficial?.votaciones?.length || 0)) > 0 ? ` (${proyecto.votaciones.length + (camaraOficial?.votaciones?.length || 0)})` : ""}`, tabs: [{ id: "votaciones", nombre: "Votaciones" }] },
               { titulo: "Documentos", tabs: [{ id: "documentos", nombre: "Expediente" }, { id: "informes-bcn", nombre: `Informe financiero${informesFin?.informes?.length ? ` (${informesFin.informes.length})` : ""}` }] },
               { titulo: "Relacionados", tabs: [{ id: "relacionados", nombre: "Relacionados" }] },
             ];
@@ -1742,23 +1740,10 @@ export default function ProyectoDetailView({
             )}
 
             {/* 3.5 Territorial Impact Tab Panel */}
-            {activeTab === "territorial" && (
-              <div id="tabpanel-territorial" className="animate-fade-in">
-                <TerritorialImpactPanel 
-                  proyecto={proyecto}
-                  onSelectCommission={(cId) => {
-                    setSelectedComisionId?.(cId);
-                    setView("comision-detail");
-                  }}
-                />
-              </div>
-            )}
-
-            {/* 4. Documentos Tab */}
             {activeTab === "documentos" && (
               <div className="bg-white rounded-xl border border-slate-200 shadow-sm p-5" id="tabpanel-documentos">
                 <div className="flex justify-between items-center mb-4">
-                  <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Repositorio de Oficinas y Documentación</h3>
+                  <h3 className="text-xs font-bold text-slate-800 uppercase tracking-wider">Documentos del expediente</h3>
                   {/* La descarga conjunta en .ZIP se quitó: no hay backend que
                       genere ese paquete, y el botón solo mostraba un alert()
                       simulándolo. Cada documento ya se puede abrir individualmente
@@ -1773,7 +1758,7 @@ export default function ProyectoDetailView({
                     /indicaci/i.test(d.titulo) ? "indicaciones"
                     : (d.tipo === "Moción" || d.tipo === "Mensaje" || /mensaje|moci[oó]n/i.test(d.titulo)) ? "mensaje"
                     : d.tipo === "Informe" ? "informes" : "oficios";
-                  const docs = proyecto.documentos.map(d => ({ ...d, _cat: categoria(d), _url: urlDoc(d.url) }));
+                  const docs = proyecto.documentos.map(d => ({ ...d, _cat: categoria(d), _url: urlDoc(d.url), _t: parseFechaSesion(d.fecha)?.getTime() || 0 })).sort((x, y) => y._t - x._t);
                   const cuenta = (c: string) => docs.filter(d => d._cat === c).length;
                   const visibles = filtroDocs === "todos" ? docs : docs.filter(d => d._cat === filtroDocs);
                   const filtros: { id: typeof filtroDocs; label: string }[] = [
@@ -1812,7 +1797,7 @@ export default function ProyectoDetailView({
                               {doc.isReport && doc.reportContent ? (
                                 <button onClick={() => { setSelectedReportForViewer(doc); setViewerCurrentPage(1); }}
                                   className="px-3 py-1 text-[10px] font-bold rounded-lg bg-blue-600 hover:bg-blue-700 text-white border border-blue-600 cursor-pointer shrink-0">
-                                  Ver Informe (3 Págs)
+                                  Ver informe
                                 </button>
                               ) : doc._url ? (
                                 <a href={doc._url} target="_blank" rel="noopener noreferrer"
@@ -1840,152 +1825,93 @@ export default function ProyectoDetailView({
             )}
 
             {/* 5. Votaciones Tab */}
-            {activeTab === "votaciones" && (
-              <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 space-y-6" id="tabpanel-votaciones">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
-                  <div>
-                    <h3 className="text-sm font-black text-slate-900 tracking-tight flex items-center gap-2">
-                      <Gavel className="w-4 h-4 text-blue-600" />
-                      <span>Votaciones en Sala (Cámara y Senado)</span>
-                    </h3>
-                    <p className="text-xs text-slate-500 mt-0.5">Registro nominal y cómputo de quórums parlamentarios en Sala.</p>
+            {activeTab === "votaciones" && (() => {
+              // Una sola lista cronológica: votaciones de la Cámara (datos abiertos) y de la ficha del Senado.
+              type FilaVoto = { key: string; t: number; fecha: string; camara: "Cámara" | "Senado"; titulo: string; detalle: string; resultado: string; si: number; no: number; abst: number; conteo: boolean; idCamara?: string };
+              const filas: FilaVoto[] = [
+                ...((camaraOficial?.disponible ? camaraOficial.votaciones : []) || []).map((v: any) => ({
+                  key: `c-${v.id}`, t: parseFechaSesion(v.fecha)?.getTime() || 0, fecha: v.fecha, camara: "Cámara" as const,
+                  titulo: v.descripcion || "No informado", detalle: [v.tramite, v.tipo, v.quorum].filter(Boolean).join(" · "),
+                  resultado: v.resultado || "No informado", si: +v.si || 0, no: +v.no || 0, abst: +v.abstencion || 0, conteo: true, idCamara: v.id,
+                })),
+                ...proyecto.votaciones.map((v: any) => ({
+                  key: `s-${v.id}`, t: parseFechaSesion(v.fecha)?.getTime() || 0, fecha: v.fecha, camara: "Senado" as const,
+                  titulo: v.materia || "No informado", detalle: "", resultado: v.resultado || "No informado",
+                  si: +v.si || 0, no: +v.no || 0, abst: +v.abstencios || 0, conteo: v.conteoInformado !== false,
+                })),
+              ].sort((a, b) => b.t - a.t);
+              const colorRes = (r: string) => /aprob|afavor/i.test(r) ? "bg-emerald-100 text-emerald-800" : /rechaz/i.test(r) ? "bg-rose-100 text-rose-800" : "bg-slate-100 text-slate-600";
+              return (
+                <div className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 space-y-4" id="tabpanel-votaciones">
+                  <div className="flex flex-wrap items-end justify-between gap-2 border-b border-slate-100 pb-3">
+                    <div>
+                      <h3 className="text-sm font-black text-slate-900 flex items-center gap-2"><Gavel className="w-4 h-4 text-blue-600" />Votaciones en Sala</h3>
+                      <p className="text-xs text-slate-500 mt-0.5">Cámara: datos abiertos oficiales · Senado: ficha de tramitación. Más recientes primero.</p>
+                    </div>
+                    <span className="text-[11px] font-bold text-slate-600">{filas.length} votacion{filas.length === 1 ? "" : "es"}</span>
                   </div>
-                  <span className="text-[10px] font-bold bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-full font-mono">
-                    {proyecto.votaciones.length + (camaraOficial?.votaciones.length || 0)} Votaciones Registradas
-                  </span>
-                </div>
-
-                {/* Votaciones oficiales de la Cámara (Datos Abiertos) */}
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider">Cámara de Diputadas y Diputados</h4>
-                    <span className="text-[10px] text-slate-400">Fuente: Datos Abiertos oficiales de la Cámara</span>
-                  </div>
-                  {camaraOficial === null ? (
-                    <p className="text-xs text-slate-400">Consultando los datos abiertos de la Cámara…</p>
-                  ) : !camaraOficial.disponible || camaraOficial.votaciones.length === 0 ? (
-                    <p className="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-xl p-3">
-                      {camaraOficial.motivo || "La Cámara no registra votaciones para este boletín."}
-                    </p>
+                  {camaraOficial === null && <p className="text-xs text-slate-400">Consultando los datos abiertos de la Cámara…</p>}
+                  {camaraOficial && !camaraOficial.disponible && camaraOficial.motivo && (
+                    <p className="text-[11px] text-slate-500">Cámara: {camaraOficial.motivo}</p>
+                  )}
+                  {filas.length === 0 ? (
+                    <div className="text-center py-6 text-xs text-slate-400">No hay votaciones registradas para este boletín en las fuentes oficiales.</div>
                   ) : (
-                    camaraOficial.votaciones.map(v => {
-                      const total = (v.si + v.no + v.abstencion) || 1;
-                      const det = votosDetalle[v.id];
-                      const grupos = (det?.votos || []).reduce<Record<string, string[]>>((acc, x) => {
-                        (acc[x.opcion] = acc[x.opcion] || []).push(x.nombre);
-                        return acc;
-                      }, {});
-                      return (
-                        <div key={v.id} className="border border-slate-200 rounded-2xl p-4 bg-white space-y-3">
-                          <div className="flex flex-wrap justify-between items-start gap-2">
-                            <div className="min-w-0">
-                              <span className="text-[10px] font-bold text-slate-400 font-mono">
-                                {formatFechaCL(v.fecha, { day: "2-digit", month: "long", year: "numeric" })}
-                                {v.tipo ? ` · ${v.tipo}` : ""}{v.quorum ? ` · ${v.quorum}` : ""}
-                              </span>
-                              <p className="text-xs font-bold text-slate-900">{v.descripcion}{v.tramite ? ` — ${v.tramite}` : ""}</p>
-                            </div>
-                            <span className={`text-[10px] font-extrabold px-3 py-1 rounded-full border uppercase ${/aprob/i.test(v.resultado) ? "bg-emerald-100 text-emerald-800 border-emerald-300" : /rechaz/i.test(v.resultado) ? "bg-rose-100 text-rose-800 border-rose-300" : "bg-slate-100 text-slate-700 border-slate-300"}`}>
-                              {v.resultado}
-                            </span>
-                          </div>
-                          <div className="grid grid-cols-4 gap-2 text-center text-[10px] font-bold">
-                            <div className="p-2 rounded-xl bg-emerald-50 text-emerald-800"><span className="block text-base font-black">{v.si}</span>A favor</div>
-                            <div className="p-2 rounded-xl bg-rose-50 text-rose-800"><span className="block text-base font-black">{v.no}</span>En contra</div>
-                            <div className="p-2 rounded-xl bg-slate-100 text-slate-700"><span className="block text-base font-black">{v.abstencion}</span>Abstención</div>
-                            <div className="p-2 rounded-xl bg-slate-50 text-slate-500"><span className="block text-base font-black">{v.dispensado}</span>Dispensados</div>
-                          </div>
-                          <div className="h-2 rounded-full overflow-hidden flex bg-slate-200">
-                            <div style={{ width: `${(v.si / total) * 100}%` }} className="bg-emerald-500" />
-                            <div style={{ width: `${(v.no / total) * 100}%` }} className="bg-rose-500" />
-                            <div style={{ width: `${(v.abstencion / total) * 100}%` }} className="bg-slate-400" />
-                          </div>
-                          <button onClick={() => verVotosDiputados(v.id)} className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer">
-                            {det?.votos || det?.cargando ? "Ocultar votos por diputado" : "Ver cómo votó cada diputado"}
-                          </button>
-                          {det?.cargando && <p className="text-[11px] text-slate-400">Cargando votos…</p>}
-                          {det && !det.cargando && det.disponible === false && (
-                            <p className="text-[11px] text-slate-500">{det.motivo}</p>
-                          )}
-                          {det?.votos && det.votos.length > 0 && (
-                            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                              {Object.entries(grupos).map(([opcion, nombres]) => (
-                                <div key={opcion} className="bg-slate-50 border border-slate-200 rounded-xl p-3">
-                                  <p className="text-[10px] font-black uppercase text-slate-600 mb-1">{opcion} ({nombres.length})</p>
-                                  <p className="text-[11px] text-slate-700 leading-relaxed">{nombres.join(", ")}</p>
+                    <div className="border border-slate-200 rounded-xl divide-y divide-slate-100">
+                      {filas.map((f) => {
+                        const total = (f.si + f.no + f.abst) || 1;
+                        const det = f.idCamara ? votosDetalle[f.idCamara] : undefined;
+                        const grupos = (det?.votos || []).reduce<Record<string, string[]>>((acc: Record<string, string[]>, x: any) => { (acc[x.opcion] = acc[x.opcion] || []).push(x.nombre); return acc; }, {});
+                        return (
+                          <div key={f.key} className="p-3.5 space-y-2">
+                            <div className="flex flex-wrap items-start justify-between gap-2">
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-2 text-[10px] font-bold text-slate-500">
+                                  <span className={`px-2 py-0.5 rounded-full ${f.camara === "Cámara" ? "bg-sky-50 text-sky-800" : "bg-indigo-50 text-indigo-800"}`}>{f.camara}</span>
+                                  <span>{f.fecha && parseFechaSesion(f.fecha) ? formatFechaCL(f.fecha, { day: "2-digit", month: "short", year: "numeric" }) : "Fecha no informada"}</span>
+                                  {f.detalle && <span className="font-normal truncate">· {f.detalle}</span>}
                                 </div>
-                              ))}
+                                <p className="text-xs font-semibold text-slate-900 mt-1" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{f.titulo}</p>
+                              </div>
+                              <span className={`text-[10px] font-extrabold px-2.5 py-0.5 rounded-full uppercase shrink-0 ${colorRes(f.resultado)}`}>{f.resultado}</span>
                             </div>
-                          )}
-                        </div>
-                      );
-                    })
+                            {f.conteo ? (
+                              <div className="flex items-center gap-3">
+                                <div className="h-2 flex-1 rounded-full overflow-hidden flex bg-slate-200">
+                                  <div style={{ width: `${(f.si / total) * 100}%` }} className="bg-emerald-500" />
+                                  <div style={{ width: `${(f.no / total) * 100}%` }} className="bg-rose-500" />
+                                  <div style={{ width: `${(f.abst / total) * 100}%` }} className="bg-slate-400" />
+                                </div>
+                                <span className="text-[11px] font-mono shrink-0"><b className="text-emerald-700">{f.si}</b> sí · <b className="text-rose-700">{f.no}</b> no · <b className="text-slate-600">{f.abst}</b> abst.</span>
+                              </div>
+                            ) : (
+                              <p className="text-[11px] text-slate-500 italic">Conteo no informado en la ficha oficial.</p>
+                            )}
+                            {f.idCamara && (
+                              <button onClick={() => verVotosDiputados(f.idCamara!)} className="text-[11px] font-bold text-blue-700 hover:underline cursor-pointer">
+                                {det?.votos || det?.cargando ? "Ocultar votos por diputado" : "Ver cómo votó cada diputado"}
+                              </button>
+                            )}
+                            {det?.cargando && <p className="text-[11px] text-slate-400">Cargando votos…</p>}
+                            {det && !det.cargando && det.disponible === false && <p className="text-[11px] text-slate-500">{det.motivo}</p>}
+                            {det?.votos && det.votos.length > 0 && (
+                              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                                {Object.entries(grupos).map(([opcion, nombres]) => (
+                                  <div key={opcion} className="bg-slate-50 border border-slate-200 rounded-lg p-2.5">
+                                    <p className="text-[10px] font-black uppercase text-slate-600 mb-1">{opcion} ({nombres.length})</p>
+                                    <p className="text-[11px] text-slate-700 leading-relaxed">{nombres.join(", ")}</p>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
+                    </div>
                   )}
                 </div>
-
-                <h4 className="text-xs font-black text-slate-800 uppercase tracking-wider pt-2">Ficha oficial de tramitación (Senado)</h4>
-                {proyecto.votaciones.length === 0 ? (
-                  <div className="text-center py-6 text-xs text-slate-400">
-                    <span>La ficha de tramitación del Senado no registra votaciones para este boletín.</span>
-                  </div>
-                ) : (
-                  proyecto.votaciones.map((vot) => {
-                    const totalVotes = (vot.si + vot.no + vot.abstencios) || 1;
-                    const pctSi = Math.round((vot.si / totalVotes) * 100);
-                    const pctNo = Math.round((vot.no / totalVotes) * 100);
-                    const pctAbs = Math.round((vot.abstencios / totalVotes) * 100);
-
-                    return (
-                      <div key={vot.id} className="border border-slate-200 p-5 rounded-2xl flex flex-col gap-4 bg-slate-50/40 shadow-3xs">
-                        <div className="flex flex-wrap justify-between items-start gap-2 pb-2 border-b border-slate-200/80">
-                          <div>
-                            <span className="text-[10px] font-bold text-slate-400 font-mono">FECHA: {formatFechaCL(vot.fecha, { day: "2-digit", month: "long", year: "numeric" })}</span>
-                            <h4 className="text-xs sm:text-sm font-black text-slate-900 mt-0.5">{vot.materia}</h4>
-                          </div>
-                          <span className={`text-[10px] font-extrabold px-3 py-1 rounded-full border uppercase tracking-wider ${
-                            vot.resultado.toLowerCase().includes("aprobado") || vot.resultado.toLowerCase().includes("afavor")
-                              ? "bg-emerald-100 text-emerald-800 border-emerald-300"
-                              : /no informado/i.test(vot.resultado) ? "bg-slate-100 text-slate-600 border-slate-300"
-                              : "bg-rose-100 text-rose-800 border-rose-300"
-                          }`}>
-                            {vot.resultado}
-                          </span>
-                        </div>
-
-                        {vot.conteoInformado === false ? (
-                          <p className="text-xs text-slate-500 italic">El conteo de votos no está informado en la ficha oficial.</p>
-                        ) : (<>
-                        {/* Vote tally layout */}
-                        <div className="grid grid-cols-3 gap-3 text-center">
-                          <div className="p-3 bg-emerald-50 rounded-xl border border-emerald-200/60 shadow-3xs">
-                            <span className="text-xl font-black text-emerald-700 block">{vot.si}</span>
-                            <span className="text-[9px] font-extrabold text-emerald-700 uppercase tracking-wide">Votos A Favor ({pctSi}%)</span>
-                          </div>
-                          <div className="p-3 bg-rose-50 rounded-xl border border-rose-200/60 shadow-3xs">
-                            <span className="text-xl font-black text-rose-700 block">{vot.no}</span>
-                            <span className="text-[9px] font-extrabold text-rose-700 uppercase tracking-wide">Votos En Contra ({pctNo}%)</span>
-                          </div>
-                          <div className="p-3 bg-slate-100 rounded-xl border border-slate-200/80 shadow-3xs">
-                            <span className="text-xl font-black text-slate-600 block">{vot.abstencios}</span>
-                            <span className="text-[9px] font-extrabold text-slate-500 uppercase tracking-wide">Abstenciones ({pctAbs}%)</span>
-                          </div>
-                        </div>
-
-                        {/* Proportional Vote Bar */}
-                        <div className="space-y-1.5 pt-1">
-                          <div className="h-3 bg-slate-200/80 rounded-full overflow-hidden flex border border-slate-300 shadow-inner">
-                            <div style={{ width: `${pctSi}%` }} className="bg-emerald-500 h-full transition-all duration-500" title={`A favor: ${vot.si} (${pctSi}%)`} />
-                            <div style={{ width: `${pctNo}%` }} className="bg-rose-500 h-full transition-all duration-500" title={`En contra: ${vot.no} (${pctNo}%)`} />
-                            <div style={{ width: `${pctAbs}%` }} className="bg-slate-400 h-full transition-all duration-500" title={`Abstenciones: ${vot.abstencios} (${pctAbs}%)`} />
-                          </div>
-                        </div>
-                        </>)}
-                      </div>
-                    );
-                  })
-                )}
-              </div>
-            )}
+              );
+            })()}
 
             {/* 6. Comparado Tab */}
             {activeTab === "comparado" && (

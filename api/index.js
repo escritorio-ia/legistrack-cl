@@ -22699,24 +22699,21 @@ apiRouter.get("/comision/:id", async (req, res) => {
     nombre: matched.nombre,
     descripcion: matched.descripcion || `Comisi\xF3n legislativa oficial del Congreso Nacional de Chile.`,
     periodo: matched.senado ? "Senado \xB7 per\xEDodo legislativo 2026\u20132030" : "C\xE1mara de Diputadas y Diputados \xB7 per\xEDodo legislativo 2026\u20132030",
-    sesionesRealizadas: 48,
-    proyectosContados: pMateria.length || 8,
-    audienciasSostenidas: 38,
-    documentosContados: 65,
-    alertasActivas: 2,
+    // Sin cifras inventadas: lo que no viene de una fuente oficial queda en 0 / vacío.
+    sesionesRealizadas: 0,
+    proyectosContados: pMateria.length,
+    audienciasSostenidas: 0,
+    documentosContados: 0,
+    alertasActivas: 0,
     sesiones: [],
     proyectosIds: pMateria.map((p) => p.id),
     audiencias: {
-      sectorPublico: 18,
-      sociedadCivil: 15,
-      academia: 22,
+      sectorPublico: 0,
+      sociedadCivil: 0,
+      academia: 0,
       ultimasAsistencias: []
     },
-    documentosGroups: [
-      { tipo: "Informes de Comisi\xF3n", cuenta: 12 },
-      { tipo: "Oficios Recibidos", cuenta: 28 },
-      { tipo: "Actas de Sesi\xF3n", cuenta: 42 }
-    ],
+    documentosGroups: [],
     actividades: [],
     integrantes: [],
     proyectos: pMateria.slice(0, 5)

@@ -67,6 +67,7 @@ import {
 } from "../data/comisionesData";
 import {
   parseFechaSesion,
+  formatFechaCL,
   isSessionDatePassed,
   getDaysRemaining,
   compareSesionesDesc,
@@ -286,8 +287,8 @@ export default function ComisionDetailView({
 📌 *Comisión:* ${comision?.nombre} (${chamberName})
 📄 *${ses.citacionNumero || ses.tipo || "Citación Oficial de Sesión"}*
 📅 *Fecha:* ${ses.fecha}
-⏰ *Horario:* ${ses.hora || "10:30 a 13:00 hrs."}
-📍 *Lugar / Sala:* ${ses.lugar || "Valparaíso"}
+⏰ *Horario:* ${ses.hora || "No informado"}
+📍 *Lugar / Sala:* ${ses.lugar || "No informado"}
 
 📋 *Objeto de la Sesión / Materia:*
 ${ses.materia}
@@ -1765,11 +1766,8 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
       {selectedSesionForSubpage ? (
         (() => {
           const ses = selectedSesionForSubpage;
-          const tablaItems = ses.tabla || [
-            `1. Discusión y votación en particular del articulado de la iniciativa legal referida a ${comision?.nombre.replace("Comisión de", "") || "materias del sector"}.`,
-            `2. Audiencia con representantes del Ejecutivo y asesores técnicos para abordar observaciones específicas presentadas.`,
-            `3. Varios y resoluciones internas de la mesa.`
-          ];
+          // Sin tabla oficial no se inventa un orden del día: se usa la materia citada o "No informado".
+          const tablaItems: string[] = ses.tabla?.length ? ses.tabla : ses.materia ? [ses.materia] : ["No informado"];
           return (
             <div className="flex flex-col gap-6 animate-in fade-in slide-in-from-right-5 duration-300">
               {/* Breadcrumb Back Navigation */}
@@ -1835,7 +1833,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                     <div className="space-y-3 font-sans text-xs">
                       <div className="grid grid-cols-3 gap-2 border-b border-stone-200/60 pb-1.5">
                         <span className="text-stone-500 font-bold uppercase text-[9px]">Fecha y Hora:</span>
-                        <span className="col-span-2 font-bold text-stone-800">{ses.fecha} — {ses.hora || "10:30"} Hrs.</span>
+                        <span className="col-span-2 font-bold text-stone-800">{ses.fecha} — {ses.hora ? `${ses.hora} hrs.` : "hora no informada"}</span>
                       </div>
                       <div className="grid grid-cols-3 gap-2 border-b border-stone-200/60 pb-1.5">
                         <span className="text-stone-500 font-bold uppercase text-[9px]">Lugar:</span>
@@ -1865,8 +1863,8 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                   </div>
 
                   <div className="border-t border-stone-200 pt-4 mt-8 shrink-0 flex justify-between items-center text-[9px] font-sans font-bold text-stone-400 uppercase tracking-wide">
-                    <span>Sello Oficial del Congreso</span>
-                    <span>Chile Al Día</span>
+                    <span>Fuente: registro oficial de sesiones</span>
+                    <span>{ses.tabla?.length ? "Tabla oficial" : "Tabla no informada"}</span>
                   </div>
                 </div>
 
@@ -2246,7 +2244,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
               ["sesiones", "Sesiones", datosVivos ? (comision.sesiones || []).filter(isSesionRealizada).length : null],
               ["integrantes", "Integrantes", comision.integrantes?.length ?? null],
               ["transcripciones", "Transcripciones", null],
-              ["audiencias", "Audiencias y documentos", null],
+              ["audiencias", "Invitados", null],
             ] as [string, string, number | null][]).map(([id, nombre, n]) => (
               <button key={id} onClick={() => setActiveTab(id as any)} className={`pb-2.5 px-3 border-b-2 transition-colors cursor-pointer ${activeTab === id ? "border-blue-600 text-blue-700 font-bold" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
                 {nombre}{n != null ? <span className="ml-1 text-xs text-slate-400">({n})</span> : null}
@@ -3068,97 +3066,46 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
           {/* ========================================================================= */}
           {/* TAB 5: AUDIENCIAS Y REPOSITORIO                                           */}
           {/* ========================================================================= */}
-          {activeTab === "audiencias" && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 animate-fade-in">
-              {/* Audiencias Breakdown */}
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between gap-4">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                    <h3 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
-                      <Users className="w-4 h-4 text-slate-500" />
-                      <span>Audiencias y Asistencias Sostenidas</span>
-                    </h3>
+          {activeTab === "audiencias" && (() => {
+            // Invitados reales: salen del campo "invitados" de las sesiones oficiales registradas.
+            const conteo = new Map<string, { veces: number; ultima: string }>();
+            for (const ses of (comision.sesiones || []).filter(isSesionRealizada)) {
+              const partes = String(ses.invitados || "").split(/\s*[;\n•]\s*/).map((x) => x.replace(/^[-–\s]+/, "").trim())
+                .filter((x) => x.length > 3 && !/^(no informad|sin invitad|ninguno)/i.test(x));
+              for (const n of new Set(partes)) {
+                const prev = conteo.get(n);
+                conteo.set(n, { veces: (prev?.veces || 0) + 1, ultima: prev && (parseFechaSesion(prev.ultima)?.getTime() || 0) > (parseFechaSesion(ses.fecha)?.getTime() || 0) ? prev.ultima : ses.fecha });
+              }
+            }
+            const lista = Array.from(conteo.entries()).sort((a, b) => b[1].veces - a[1].veces || (parseFechaSesion(b[1].ultima)?.getTime() || 0) - (parseFechaSesion(a[1].ultima)?.getTime() || 0));
+            return (
+              <div className="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-4 animate-fade-in">
+                <div className="flex flex-wrap items-end justify-between gap-2 border-b border-slate-100 pb-3">
+                  <div>
+                    <h3 className="text-sm font-black text-slate-900 flex items-center gap-2"><Users className="w-4 h-4 text-blue-600" />Invitados a las sesiones</h3>
+                    <p className="text-xs text-slate-500 mt-0.5">Según el campo de invitados de las sesiones oficiales registradas. Más frecuentes primero.</p>
                   </div>
-
-                  <div className="flex flex-col gap-2.5 text-xs">
-                    <div className="p-3 bg-slate-50 border border-slate-200 rounded-xl flex justify-between items-center font-bold">
-                      <span className="text-slate-700">Sector Público & Ministerios</span>
-                      <span className="text-slate-900 bg-white px-2.5 py-1 rounded-lg border border-slate-200">{comision.audiencias?.sectorPublico ?? 0} audiencias</span>
-                    </div>
-                    <div className="p-3 bg-blue-50 border border-blue-100 rounded-xl flex justify-between items-center font-bold text-blue-800">
-                      <span>Sociedad Civil y Gremios</span>
-                      <span className="bg-white px-2.5 py-1 rounded-lg border border-blue-200 text-blue-900">{comision.audiencias?.sociedadCivil ?? 0} audiencias</span>
-                    </div>
-                    <div className="p-3 bg-purple-50 border border-purple-100 rounded-xl flex justify-between items-center font-bold text-purple-800">
-                      <span>Academia y Centros de Estudio</span>
-                      <span className="bg-white px-2.5 py-1 rounded-lg border border-purple-200 text-purple-900">{comision.audiencias?.academia ?? 0} audiencias</span>
-                    </div>
-                  </div>
+                  <span className="text-[11px] font-bold text-slate-600">{lista.length} invitado{lista.length === 1 ? "" : "s"}</span>
                 </div>
-
-                <div className="pt-3 border-t border-slate-100">
-                  <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block mb-2">Últimas entidades registradas</span>
-                  <ul className="space-y-1.5 text-xs text-slate-700">
-                    {(comision.audiencias?.ultimasAsistencias || [
-                      { entidad: "Ministerio de Agricultura (Minagri)", expositores: 2 },
-                      { entidad: "Servicio Agrícola y Ganadero (SAG)", expositores: 3 },
-                      { entidad: "Sociedad Nacional de Agricultura (SNA)", expositores: 2 },
-                      { entidad: "Instituto de Investigaciones Agropecuarias (INIA)", expositores: 1 }
-                    ]).map((a, i) => (
-                      <li key={i} className="flex justify-between py-1 border-b border-slate-100 last:border-0">
-                        <span className="font-semibold">{a.entidad}</span>
-                        <span className="font-mono text-slate-500">{a.expositores} expositores</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-
-              {/* Document Repository */}
-              <div className="bg-white p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col justify-between gap-4">
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between border-b border-slate-100 pb-3">
-                    <h3 className="text-xs font-black uppercase text-slate-800 tracking-wider flex items-center gap-1.5">
-                      <BookOpen className="w-4 h-4 text-amber-500" />
-                      <span>Documentos y Repositorio Oficial</span>
-                    </h3>
-                  </div>
-
-                  <div className="space-y-2">
-                    {(comision.documentosGroups || [
-                      { tipo: "Informes de Comisión", cuenta: 22 },
-                      { tipo: "Minutas Técnicas y Comparadas", cuenta: 18 },
-                      { tipo: "Presentaciones de Expositores", cuenta: 34 },
-                      { tipo: "Oficios e Indicaciones", cuenta: 15 }
-                    ]).map((g, idx) => (
-                      <div 
-                        key={idx}
-                        className="flex justify-between items-center p-3 rounded-xl bg-slate-50 border border-slate-200 hover:bg-slate-100 transition-colors cursor-pointer"
-                      >
-                        <div className="flex items-center gap-2.5">
-                          <FileText className="w-4 h-4 text-slate-500" />
-                          <span className="text-xs font-bold text-slate-800">{g.tipo}</span>
-                        </div>
-                        <span className="text-xs font-mono font-black text-blue-600 bg-white px-2.5 py-0.5 rounded-lg border border-slate-200">
-                          {g.cuenta}
-                        </span>
+                {lista.length === 0 ? (
+                  <p className="text-xs text-slate-500 text-center py-6">No informado: las sesiones registradas no traen invitados.</p>
+                ) : (
+                  <div className="border border-slate-200 rounded-xl divide-y divide-slate-100 max-h-[520px] overflow-y-auto">
+                    {lista.slice(0, 80).map(([nombre, d]) => (
+                      <div key={nombre} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                        <span className="text-xs text-slate-800 min-w-0" style={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{nombre}</span>
+                        <span className="text-[11px] text-slate-500 shrink-0 font-mono">{d.veces} sesi{d.veces === 1 ? "ón" : "ones"} · {parseFechaSesion(d.ultima) ? formatFechaCL(d.ultima, { day: "2-digit", month: "short", year: "numeric" }) : "s/f"}</span>
                       </div>
                     ))}
                   </div>
-                </div>
-
-                <a
-                  href={comision.officialUrl || "https://www.camara.cl"}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="w-full bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs py-2.5 rounded-xl text-center transition-colors shadow-xs flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <ExternalLink className="w-3.5 h-3.5" />
-                  <span>Acceder al Repositorio Oficial en {isSenado ? "Senado.cl" : "Cámara.cl"}</span>
+                )}
+                <a href={comision.officialUrl || (isSenado ? "https://www.senado.cl" : "https://www.camara.cl")} target="_blank" rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 text-xs font-bold text-blue-700 hover:underline">
+                  <ExternalLink className="w-3.5 h-3.5" />Documentos y presentaciones en {isSenado ? "Senado.cl" : "Cámara.cl"}
                 </a>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </>
       )}
 
