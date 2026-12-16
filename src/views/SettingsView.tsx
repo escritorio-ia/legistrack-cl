@@ -5,6 +5,8 @@
 
 import InventarioDatos from "../components/InventarioDatos";
 import SaludFuentes from "../components/SaludFuentes";
+import UsuariosPanel from "../components/UsuariosPanel";
+import { USUARIOS_VISIBLE } from "../config/features";
 import TranscripcionesDrive from "../components/TranscripcionesDrive";
 import React, { useState, useEffect } from "react";
 import { motion, AnimatePresence } from "motion/react";
@@ -176,6 +178,7 @@ export default function SettingsView({
       className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 lg:px-8 py-5 sm:py-8 flex flex-col gap-6"
     >
       {/* Inventario de datos cargados */}
+      {USUARIOS_VISIBLE && <UsuariosPanel />}
       <SaludFuentes />
       <TranscripcionesDrive />
       <InventarioDatos />

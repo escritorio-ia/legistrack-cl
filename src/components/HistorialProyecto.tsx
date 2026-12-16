@@ -121,7 +121,10 @@ export default function HistorialProyecto({ proyecto, ficha, fichaCargando, info
   const fase = useMemo(() => {
     if (!actual) return null;
     const c = actual;
-    const items = [...c.acuerdos.map((a) => ({ t: a.texto, f: a.fecha })), ...c.votaciones.map((v) => ({ t: `${v.texto} ${v.resultado}`, f: v.fecha })), ...c.sesiones.map((x) => ({ t: `${x.estado || ""} ${x.sintesis || ""}`, f: x.fecha }))];
+    // También los hitos de la ficha oficial desde que el proyecto llegó a esta comisión (p. ej. "Aprobado en general", "plazo de indicaciones").
+    const desdeCom = c.desde || "";
+    const hitosFicha = timeline.filter((t: any) => t.iso >= desdeCom).map((t: any) => ({ t: `${t.titulo || ""} ${t.descripcion || ""}`, f: t.iso }));
+    const items = [...c.acuerdos.map((a) => ({ t: a.texto, f: a.fecha })), ...c.votaciones.map((v) => ({ t: `${v.texto} ${v.resultado}`, f: v.fecha })), ...c.sesiones.map((x) => ({ t: `${x.estado || ""} ${x.sintesis || ""}`, f: x.fecha })), ...hitosFicha];
     const primera = (re: RegExp) => items.filter((x) => re.test(x.t)).map((x) => x.f).sort()[0] || null;
     const fExp = primera(/se escuch|exposici[oó]n|expuso|audiencia|invitad/i) || c.expositores.flatMap((e) => e.fechas).sort()[0] || (c.presentaciones || []).map((x) => x.fecha).filter(Boolean).sort()[0] || null;
     const fGen = primera(/(aprob|rechaz|vot)\w*[^.]{0,40}en general|en general[^.]{0,30}(aprob|rechaz)|idea de legislar/i);
@@ -143,7 +146,7 @@ export default function HistorialProyecto({ proyecto, ficha, fichaCargando, info
     else if (idx === 1) hoyTxt = "votado en general; falta el plazo de indicaciones y la votación en particular.";
     else hoyTxt = fExp || c.expositores.length ? `escuchando a expertos e invitados (${c.expositores.length} expositor(es) registrados).` : "en estudio; las sesiones registradas aún no permiten saber en qué fase está.";
     return { pasos, actual: idx, despachado, hoy: hoyTxt };
-  }, [actual, plazoIndicaciones]);
+  }, [actual, plazoIndicaciones, timeline]);
   const enEstudio = informado(proyecto.comisionActual) ? proyecto.comisionActual : actual && fase && !fase.despachado && proyecto.estado !== "Publicado como Ley" ? actual.nombre : "";
   const avisoCritico = useMemo(() => {
     const t = actual?.temas?.find((x) => x.estado !== "resuelto" && x.fechas.length >= 2);

@@ -146,12 +146,12 @@ export default function StaticDataAnalyticsView({ setView: _setView, setSelected
   };
 
   const indicadoresFusionados = useMemo<Record<string, OWIDIndicator>>(() => {
-    const out: Record<string, OWIDIndicator> = { ...OWID_INDICATORS };
     const anioActual = new Date().getFullYear();
-    for (const id of Object.keys(INE_POR_INDICADOR)) {
-      const base = OWID_INDICATORS[id];
-      if (!base) continue;
-      out[id] = { ...base, serieHistorica: base.serieHistorica.filter(p => p.year < anioActual) };
+    // Las series escritas a mano en el catálogo no están verificadas: se quitan los años
+    // futuros o en curso (eran proyecciones) y se marcan como referenciales.
+    const out: Record<string, OWIDIndicator> = {};
+    for (const [id, base] of Object.entries(OWID_INDICATORS)) {
+      out[id] = { ...base, serieHistorica: (base.serieHistorica || []).filter(p => p.year < anioActual), noVerificada: true } as any;
     }
     for (const [id, v] of Object.entries(vivos)) {
       const base = OWID_INDICATORS[id];
@@ -166,7 +166,8 @@ export default function StaticDataAnalyticsView({ setView: _setView, setSelected
         frecuencia: v.frecuencia,
         sintesisDiagnostica: v.sintesisDiagnostica,
         datosRegionales: undefined,
-      };
+        noVerificada: false,
+      } as any;
     }
     return out;
   }, [vivos]);
@@ -789,6 +790,11 @@ export default function StaticDataAnalyticsView({ setView: _setView, setSelected
                   <p className="text-xs sm:text-sm text-slate-600 leading-relaxed">
                     {activeIndicator.subtitulo}
                   </p>
+                  {(activeIndicator as any).noVerificada && (
+                    <p className="text-2xs sm:text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 leading-snug">
+                      Serie referencial cargada en el catálogo, no verificada contra la fuente oficial. Confirme las cifras en la fuente antes de citarlas.
+                    </p>
+                  )}
                 </div>
 
                 {/* Export & Actions Toolbar */}

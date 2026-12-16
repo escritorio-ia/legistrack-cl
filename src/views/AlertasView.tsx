@@ -138,8 +138,16 @@ export default function AlertasView({ followedProys = [], toggleFollowProy }: Al
 
 
 
+  // Las preferencias del panel filtran de verdad la lista (antes solo se guardaban).
+  const categoria = (a: any): string => {
+    const t = `${a.titulo || ""} ${a.subtitulo || ""}`;
+    if (/urgencia/i.test(t)) return "urgencias";
+    if (/indicaci/i.test(t)) return "indicaciones";
+    if (a.tipo === "votacion" || /votaci|aprobad|rechazad/i.test(t)) return "votaciones";
+    return "citaciones";
+  };
   const filteredAlerts = alertas.filter(
-    a => typeFilter === "all" || a.tipo === typeFilter
+    a => (typeFilter === "all" || a.tipo === typeFilter) && prefsAlertas[categoria(a)] !== false
   );
 
   const publishedFollowedProys = proyectos.filter(
@@ -342,10 +350,10 @@ export default function AlertasView({ followedProys = [], toggleFollowProy }: Al
             <div className="flex items-center justify-between border-b border-slate-100 pb-2 mb-3">
               <h3 className="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
                 <Bell className="w-3.5 h-3.5 text-blue-600" />
-                <span>Disparadores y Eventos Personalizados</span>
+                <span>Tipos de alerta a mostrar</span>
               </h3>
               <span className="text-[10px] font-bold text-blue-600 bg-blue-50 px-2 py-0.5 rounded-full">
-                4 Activos
+                {Object.values(prefsAlertas).filter(Boolean).length} activos
               </span>
             </div>
 
@@ -410,7 +418,7 @@ export default function AlertasView({ followedProys = [], toggleFollowProy }: Al
             <button
               onClick={() => {
                 try { localStorage.setItem("alertas_preferencias", JSON.stringify(prefsAlertas)); } catch {}
-                alert("✅ Preferencias de suscripción y avisos instantáneos guardadas correctamente.");
+                alert("Preferencias guardadas en este navegador: la lista de alertas ya muestra solo los tipos marcados.");
               }}
               className="w-full bg-slate-900 hover:bg-blue-600 text-white font-bold text-xs py-2.5 rounded-xl mt-4 text-center transition-all shadow-sm cursor-pointer"
             >

@@ -144,28 +144,89 @@ apiRouter.use((req, _res, next) => contextoRuta.run(req.path, next));
 // ----------------------------------------------------------------------------
 // Ingreso: toda la API exige sesión, salvo las rutas con protección propia (ver authService.rutaPublica).
 // ----------------------------------------------------------------------------
-apiRouter.get("/auth/estado", (req: Request, res: Response) => {
+apiRouter.get("/auth/estado", async (req: Request, res: Response) => {
   const s = sesionActual(req);
   const conf = authConfigurada();
   res.setHeader("Cache-Control", "no-store");
-  res.json({ autenticado: !!s, usuario: s?.u || null, configurado: conf.ok, falta: conf.falta });
+  let debeCambiar = false;
+  if (s && s.r === "analista" || s && s.u.includes("@")) {
+    const { obtenerUsuario } = await import("../services/usuariosService");
+    const u = await obtenerUsuario(s.u).catch(() => null);
+    if (u && !u.activo) { cerrarSesion(req, res); return res.json({ autenticado: false, usuario: null, configurado: conf.ok, falta: conf.falta }); }
+    debeCambiar = !!u?.debeCambiar;
+  }
+  res.json({ autenticado: !!s, usuario: s?.u || null, nombre: s?.n || null, rol: s?.r || null, debeCambiar, configurado: conf.ok, falta: conf.falta });
 });
 apiRouter.post("/auth/ingresar", async (req: Request, res: Response) => {
   const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
   if (!authConfigurada().ok) return res.status(503).json({ ok: false, error: `Ingreso no configurado en el servidor (falta ${authConfigurada().falta.join(", ")} en Vercel).` });
   if (demasiadosIntentos(ip)) return res.status(429).json({ ok: false, error: "Demasiados intentos. Espere 15 minutos." });
   const { usuario, clave } = (req.body || {}) as { usuario?: string; clave?: string };
-  if (!credencialesValidas(String(usuario || ""), String(clave || ""))) {
+  const nombreUsuario = String(usuario || "").trim().toLowerCase();
+  // 1) Cuenta de administración (variables de entorno). 2) Cuentas creadas en la app.
+  if (credencialesValidas(nombreUsuario, String(clave || ""))) {
+    limpiarFallos(ip);
+    fijarSesion(req, res, nombreUsuario, { r: "admin", n: "Administración" });
+    return res.json({ ok: true });
+  }
+  const { validarIngreso } = await import("../services/usuariosService");
+  const u = await validarIngreso(nombreUsuario, String(clave || "")).catch(() => null);
+  if (!u) {
     registrarFallo(ip);
     await new Promise((r) => setTimeout(r, 800));
     return res.status(401).json({ ok: false, error: "Usuario o contraseña incorrectos." });
   }
   limpiarFallos(ip);
-  fijarSesion(req, res, String(usuario).trim().toLowerCase());
-  res.json({ ok: true });
+  fijarSesion(req, res, u.correo, { r: u.rol, n: u.nombre });
+  res.json({ ok: true, debeCambiar: u.debeCambiar });
 });
 apiRouter.post("/auth/salir", (req: Request, res: Response) => { cerrarSesion(req, res); res.json({ ok: true }); });
 apiRouter.use(exigirSesion);
+
+// ----------------------------------------------------------------------------
+// Usuarios: cambio de contraseña propia y administración de cuentas (solo rol admin).
+// ----------------------------------------------------------------------------
+const soloAdmin = (req: Request, res: Response): boolean => {
+  const s = sesionActual(req);
+  if (s?.r === "admin") return true;
+  res.status(403).json({ ok: false, error: "Solo un administrador puede administrar usuarios." });
+  return false;
+};
+apiRouter.post("/auth/cambiar-clave", async (req: Request, res: Response) => {
+  const s = sesionActual(req);
+  if (!s || !s.u.includes("@")) return res.status(400).json({ ok: false, error: "La cuenta de administración cambia su contraseña en las variables de Vercel." });
+  try {
+    const { cambiarClave } = await import("../services/usuariosService");
+    await cambiarClave(s.u, String(req.body?.actual || ""), String(req.body?.nueva || ""));
+    res.json({ ok: true });
+  } catch (err: any) { res.status(400).json({ ok: false, error: err?.message || String(err) }); }
+});
+apiRouter.get("/usuarios", async (req: Request, res: Response) => {
+  if (!soloAdmin(req, res)) return;
+  try { const { listarUsuarios } = await import("../services/usuariosService"); res.json({ usuarios: await listarUsuarios() }); }
+  catch (err: any) { res.status(500).json({ usuarios: [], error: err?.message || String(err) }); }
+});
+apiRouter.post("/usuarios", async (req: Request, res: Response) => {
+  if (!soloAdmin(req, res)) return;
+  if (process.env.USUARIOS_ACTIVOS !== "true") return res.status(403).json({ ok: false, error: "La creación de usuarios está en pausa (USUARIOS_ACTIVOS no está activado en Vercel)." });
+  try {
+    const { crearUsuario } = await import("../services/usuariosService");
+    const r = await crearUsuario({ correo: String(req.body?.correo || ""), nombre: String(req.body?.nombre || ""), rol: req.body?.rol === "admin" ? "admin" : "analista" }, sesionActual(req)?.u || "");
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, ...r });
+  } catch (err: any) { res.status(400).json({ ok: false, error: err?.message || String(err) }); }
+});
+apiRouter.post("/usuarios/:correo", async (req: Request, res: Response) => {
+  if (!soloAdmin(req, res)) return;
+  try {
+    const m = await import("../services/usuariosService");
+    const correo = String(req.params.correo || "");
+    if (correo === sesionActual(req)?.u && (req.body?.activo === false || req.body?.rol === "analista")) return res.status(400).json({ ok: false, error: "No puede desactivarse ni quitarse el rol de administrador a sí mismo." });
+    if (req.body?.restablecer) { res.setHeader("Cache-Control", "no-store"); return res.json({ ok: true, claveTemporal: await m.restablecerClave(correo) }); }
+    await m.actualizarUsuario(correo, { activo: req.body?.activo, rol: req.body?.rol, nombre: req.body?.nombre });
+    res.json({ ok: true });
+  } catch (err: any) { res.status(400).json({ ok: false, error: err?.message || String(err) }); }
+});
 
 // Express 4 no captura las excepciones de handlers async: si safeJsonParse (u otra
 // cosa) lanza porque la IA respondió texto que no es JSON, la petición quedaba

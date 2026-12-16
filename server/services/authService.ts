@@ -30,18 +30,18 @@ export function credencialesValidas(usuario: string, clave: string): boolean {
   return u && c;
 }
 
-export function crearToken(usuario: string, ahora = Date.now()): string {
-  const datos = Buffer.from(JSON.stringify({ u: usuario, exp: Math.floor(ahora / 1000) + DURACION_S })).toString("base64url");
+export function crearToken(usuario: string, ahora = Date.now(), extra: { r?: string; n?: string } = {}): string {
+  const datos = Buffer.from(JSON.stringify({ u: usuario, r: extra.r || "admin", n: extra.n || "", exp: Math.floor(ahora / 1000) + DURACION_S })).toString("base64url");
   return `${datos}.${firma(datos)}`;
 }
 
-export function leerToken(token: string, ahora = Date.now()): { u: string } | null {
+export function leerToken(token: string, ahora = Date.now()): { u: string; r: string; n: string } | null {
   if (!authConfigurada().ok) return null;
   const [datos, f] = String(token || "").split(".");
   if (!datos || !f || !igualSeguro(f, firma(datos))) return null;
   try {
     const p = JSON.parse(Buffer.from(datos, "base64url").toString());
-    return p?.exp > Math.floor(ahora / 1000) ? { u: String(p.u) } : null;
+    return p?.exp > Math.floor(ahora / 1000) ? { u: String(p.u), r: p.r === "analista" ? "analista" : "admin", n: String(p.n || "") } : null;
   } catch { return null; }
 }
 
@@ -51,13 +51,13 @@ function cookieDe(req: Request): string {
 }
 const esSeguro = (req: Request) => req.secure || String(req.headers["x-forwarded-proto"] || "").includes("https");
 
-export function fijarSesion(req: Request, res: Response, usuario: string) {
-  res.setHeader("Set-Cookie", `${COOKIE}=${encodeURIComponent(crearToken(usuario))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DURACION_S}${esSeguro(req) ? "; Secure" : ""}`);
+export function fijarSesion(req: Request, res: Response, usuario: string, extra: { r?: string; n?: string } = {}) {
+  res.setHeader("Set-Cookie", `${COOKIE}=${encodeURIComponent(crearToken(usuario, Date.now(), extra))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DURACION_S}${esSeguro(req) ? "; Secure" : ""}`);
 }
 export function cerrarSesion(req: Request, res: Response) {
   res.setHeader("Set-Cookie", `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${esSeguro(req) ? "; Secure" : ""}`);
 }
-export function sesionActual(req: Request): { u: string } | null {
+export function sesionActual(req: Request): { u: string; r: string; n: string } | null {
   return leerToken(cookieDe(req));
 }
 

@@ -63,6 +63,8 @@ export default function Header({
   setSelectedComisionId,
   detalleActual
 }: HeaderProps) {
+  const [sesionUsuario, setSesionUsuario] = useState<{ usuario?: string; nombre?: string; rol?: string } | null>(null);
+  useEffect(() => { fetch("/api/auth/estado").then((r) => r.json()).then((d) => setSesionUsuario(d?.autenticado ? d : null)).catch(() => {}); }, []);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const handleNavigate = (targetView: string) => {
@@ -191,11 +193,11 @@ export default function Header({
           {/* User Profile Avatar */}
           <div className="flex items-center gap-2 border-l border-slate-200 pl-2 sm:pl-3">
             <div className="text-right hidden sm:block">
-              <p className="text-xs font-bold text-slate-800 leading-tight">Ana Morales</p>
-              <p className="text-[10px] text-slate-400 font-medium tracking-tight">Analista Legislativa</p>
+              <p className="text-xs font-bold text-slate-800 leading-tight">{sesionUsuario?.nombre || sesionUsuario?.usuario || "…"}</p>
+              <p className="text-[10px] text-slate-400 font-medium tracking-tight">{sesionUsuario?.rol === "admin" ? "Administración" : sesionUsuario?.rol === "analista" ? "Analista" : ""}</p>
             </div>
             <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs shadow-xs ring-2 ring-slate-100">
-              AM
+              {String(sesionUsuario?.nombre || sesionUsuario?.usuario || "?").split(/[\s@._]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("")}
             </div>
           </div>
         </div>

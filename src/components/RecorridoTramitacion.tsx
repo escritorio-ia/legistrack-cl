@@ -6,7 +6,7 @@ const hm = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h ${m % 60} min` : `
 const COLOR: Record<string, string> = { listo: "#1f5fbf", rechazo: "#b02a3a", en_curso: "#d08a00" };
 
 /** Pestaña Tramitación: lecturas clave, horas efectivas, pista de tiempo a escala y detalle por trámite. */
-export default function RecorridoTramitacion({ proyecto }: { proyecto: any }) {
+export default function RecorridoTramitacion({ proyecto, votacionesCamara = [] }: { proyecto: any; votacionesCamara?: any[] }) {
   const [hist, setHist] = useState<any>(null);
   useEffect(() => {
     let vigente = true;
@@ -17,7 +17,7 @@ export default function RecorridoTramitacion({ proyecto }: { proyecto: any }) {
 
   const comisiones: any[] = hist?.comisiones || [];
   const sesiones: string[] = comisiones.flatMap((c) => (c.sesiones || []).map((s: any) => s.fecha));
-  const r = useMemo(() => construirRecorrido(proyecto, sesiones), [proyecto, sesiones.join(",")]);
+  const r = useMemo(() => construirRecorrido(proyecto, sesiones, votacionesCamara), [proyecto, sesiones.join(","), votacionesCamara]);
   if (!r) return <p className="text-sm text-slate-500 bg-white border border-slate-200 rounded-2xl p-5">No informado: la ficha oficial de tramitación de este proyecto aún no está cargada.</p>;
 
   const span = Math.max(DIA, r.fin - r.inicio);
@@ -114,7 +114,7 @@ export default function RecorridoTramitacion({ proyecto }: { proyecto: any }) {
         <details className="mt-3 text-sm"><summary className="cursor-pointer font-semibold text-blue-700">Hitos oficiales ({r.hitos.length})</summary>
           <ul className="mt-2">{r.hitos.slice().reverse().map((h, k) => <li key={k} className="grid grid-cols-[92px_minmax(0,1fr)] gap-2 py-1.5 border-t border-slate-100 text-[13px]"><span className="text-slate-500">{fechaCorta(h.t)}</span><span>{h.texto}</span></li>)}</ul>
         </details>
-        <p className="text-xs text-slate-500 mt-3">Fuente: ficha oficial de tramitación del Senado{r.sesiones.length ? " y registro oficial de sesiones de comisión" : ""}. "Sin movimiento" = sin hitos ni sesiones registrados en ese período.</p>
+        <p className="text-xs text-slate-500 mt-3">Fuente: ficha oficial de tramitación del Senado{votacionesCamara.length ? ", votaciones de los datos abiertos de la Cámara" : ""}{r.sesiones.length ? " y registro oficial de sesiones de comisión" : ""}. "Sin movimiento" = sin hitos ni sesiones registrados en ese período.</p>
       </section>
     </div>
   );

@@ -21,7 +21,7 @@ export const fechaCorta = (t: number) => { const d = new Date(t); return `${Stri
 const hoyUTC = () => { const d = new Date(); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()); };
 const limpiar = (s: string) => String(s || "").replace(/\s+\./g, ".").replace(/\s+/g, " ").trim();
 
-export function construirRecorrido(proyecto: any, sesionesComision: string[] = []): Recorrido | null {
+export function construirRecorrido(proyecto: any, sesionesComision: string[] = [], votosExtra: any[] = []): Recorrido | null {
   const hitos: Hito[] = (proyecto?.timeline || []).map((x: any) => ({ t: aTiempo(x.fecha), fecha: x.fecha, texto: limpiar(x.descripcion || x.titulo), etapa: limpiar(x.titulo) }))
     .filter((x: any) => x.t != null).sort((a: any, b: any) => a.t - b.t);
   const ingreso = aTiempo(proyecto?.fechaIngreso) ?? (hitos[0]?.t ?? null);
@@ -36,7 +36,9 @@ export function construirRecorrido(proyecto: any, sesionesComision: string[] = [
   for (const h of hitos as any[]) { const e = h.etapa || "Trámite"; if (!porEtapa.has(e)) porEtapa.set(e, []); porEtapa.get(e)!.push(h); }
   const etapas = Array.from(porEtapa.keys());
   const etapaActual = String(proyecto?.etapa || "").toLowerCase();
-  const votos = (proyecto?.votaciones || []).map((v: any) => ({ ...v, t: aTiempo(v.fecha) })).filter((v: any) => v.t != null && v.conteoInformado !== false && (v.si || v.no));
+  // Votaciones con conteo: las de la ficha del Senado y las de los datos abiertos de la Cámara.
+  const votos = [...(proyecto?.votaciones || []), ...votosExtra.map((v: any) => ({ fecha: v.fecha, si: v.si, no: v.no, abstencios: v.abstencion ?? v.abstenciones ?? v.abst ?? 0 }))]
+    .map((v: any) => ({ ...v, t: aTiempo(v.fecha) })).filter((v: any) => v.t != null && v.conteoInformado !== false && (v.si || v.no));
   const tramos: TramoRecorrido[] = etapas.map((e, k) => {
     const hs = porEtapa.get(e)!;
     const desde = k === 0 ? Math.min(ingreso, hs[0].t) : hs[0].t;

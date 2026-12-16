@@ -1472,7 +1472,7 @@ export default function ProyectoDetailView({
             {/* 2. Tramitacion Tab */}
             {activeTab === "tramitacion" && (
               <>
-              <RecorridoTramitacion proyecto={proyecto} />
+              <RecorridoTramitacion proyecto={proyecto} votacionesCamara={camaraOficial?.votaciones || []} />
               <details className="mt-4"><summary className="cursor-pointer text-sm font-semibold text-slate-600">Vista anterior de la tramitación</summary>
               <LineaTiempoBoletin proyecto={proyecto} votacionesCamara={camaraOficial?.votaciones || []} etapas={getTramiteStages(proyecto)} />
               </details>

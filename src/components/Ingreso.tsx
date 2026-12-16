@@ -6,9 +6,11 @@ import { Lock, LogOut, Loader2 } from "lucide-react";
  * Si cualquier llamada a la API responde 401 (sesión vencida), se vuelve a esta pantalla.
  */
 export default function Ingreso({ children }: { children: React.ReactNode }) {
-  const [estado, setEstado] = useState<"cargando" | "fuera" | "dentro">("cargando");
+  const [estado, setEstado] = useState<"cargando" | "fuera" | "dentro" | "cambiar">("cargando");
+  const [nueva, setNueva] = useState("");
+  const [repetir, setRepetir] = useState("");
   const [aviso, setAviso] = useState("");
-  const [usuario, setUsuario] = useState("admin");
+  const [usuario, setUsuario] = useState("");
   const [clave, setClave] = useState("");
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState("");
@@ -37,7 +39,7 @@ export default function Ingreso({ children }: { children: React.ReactNode }) {
       .then((r) => r.json())
       .then((d) => {
         if (!d?.configurado) setAviso(`El ingreso no está configurado en el servidor (falta ${(d?.falta || []).join(", ")} en Vercel).`);
-        setEstado(d?.autenticado ? "dentro" : "fuera");
+        setEstado(d?.autenticado ? (d?.debeCambiar ? "cambiar" : "dentro") : "fuera");
       })
       .catch(() => { setAviso("No se pudo contactar al servidor."); setEstado("fuera"); });
     return () => { window.fetch = original; };
@@ -49,8 +51,21 @@ export default function Ingreso({ children }: { children: React.ReactNode }) {
     try {
       const r = await fetch("/api/auth/ingresar", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ usuario, clave }) });
       const d = await r.json().catch(() => ({}));
-      if (r.ok && d.ok) { setClave(""); setEstado("dentro"); }
+      if (r.ok && d.ok) { if (d.debeCambiar) setEstado("cambiar"); else { setClave(""); setEstado("dentro"); } }
       else setError(d.error || "No se pudo ingresar.");
+    } catch { setError("No se pudo contactar al servidor."); }
+    finally { setEnviando(false); }
+  };
+  // Primer ingreso con contraseña temporal: hay que elegir una propia antes de usar la app.
+  const cambiar = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (nueva !== repetir) { setError("Las contraseñas nuevas no coinciden."); return; }
+    setEnviando(true); setError("");
+    try {
+      const r = await fetch("/api/auth/cambiar-clave", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ actual: clave, nueva }) });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && d.ok) { setClave(""); setNueva(""); setRepetir(""); setEstado("dentro"); }
+      else setError(d.error || "No se pudo cambiar la contraseña.");
     } catch { setError("No se pudo contactar al servidor."); }
     finally { setEnviando(false); }
   };
@@ -61,6 +76,29 @@ export default function Ingreso({ children }: { children: React.ReactNode }) {
   };
 
   if (estado === "cargando" || (estado === "dentro" && !firestoreListo)) return <div className="min-h-screen flex items-center justify-center bg-slate-50 text-slate-400"><Loader2 className="w-6 h-6 animate-spin" /></div>;
+
+  if (estado === "cambiar") return (
+    <div className="min-h-screen flex items-center justify-center bg-slate-100 px-4">
+      <form onSubmit={cambiar} className="bg-white w-full max-w-sm rounded-2xl border border-slate-200 shadow-lg p-6 flex flex-col gap-4">
+        <div>
+          <h1 className="text-lg font-black text-slate-900">Elija su contraseña</h1>
+          <p className="text-xs text-slate-500">Ingresó con una contraseña temporal. Defina una propia: al menos 10 caracteres, con letras y números.</p>
+        </div>
+        <label className="text-xs font-bold text-slate-700 flex flex-col gap-1">Contraseña temporal
+          <input type="password" value={clave} onChange={(e) => setClave(e.target.value)} autoComplete="current-password" className="border border-slate-300 rounded-lg px-3 py-2 text-sm font-normal outline-none focus:border-blue-500" />
+        </label>
+        <label className="text-xs font-bold text-slate-700 flex flex-col gap-1">Nueva contraseña
+          <input type="password" value={nueva} onChange={(e) => setNueva(e.target.value)} autoComplete="new-password" className="border border-slate-300 rounded-lg px-3 py-2 text-sm font-normal outline-none focus:border-blue-500" />
+        </label>
+        <label className="text-xs font-bold text-slate-700 flex flex-col gap-1">Repetir nueva contraseña
+          <input type="password" value={repetir} onChange={(e) => setRepetir(e.target.value)} autoComplete="new-password" className="border border-slate-300 rounded-lg px-3 py-2 text-sm font-normal outline-none focus:border-blue-500" />
+        </label>
+        {error && <p className="text-xs text-red-700">{error}</p>}
+        <button type="submit" disabled={enviando || !clave || !nueva} className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-sm rounded-lg py-2.5 cursor-pointer flex items-center justify-center gap-2">{enviando && <Loader2 className="w-4 h-4 animate-spin" />} Guardar y entrar</button>
+        <button type="button" onClick={salir} className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer">Salir</button>
+      </form>
+    </div>
+  );
 
   if (estado === "fuera") return (
     <div className="min-h-screen flex items-center justify-center bg-slate-100 px-4">
@@ -73,11 +111,11 @@ export default function Ingreso({ children }: { children: React.ReactNode }) {
           </div>
         </div>
         {aviso && <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2">{aviso}</p>}
-        <label className="text-xs font-bold text-slate-700 flex flex-col gap-1">Usuario
-          <input value={usuario} onChange={(e) => setUsuario(e.target.value)} autoComplete="username" className="border border-slate-300 rounded-lg px-3 py-2 text-sm font-normal outline-none focus:border-blue-500" />
+        <label className="text-xs font-bold text-slate-700 flex flex-col gap-1">Correo (o usuario de administración)
+          <input value={usuario} onChange={(e) => setUsuario(e.target.value)} autoComplete="username" autoFocus className="border border-slate-300 rounded-lg px-3 py-2 text-sm font-normal outline-none focus:border-blue-500" />
         </label>
         <label className="text-xs font-bold text-slate-700 flex flex-col gap-1">Contraseña
-          <input type="password" value={clave} onChange={(e) => setClave(e.target.value)} autoComplete="current-password" autoFocus className="border border-slate-300 rounded-lg px-3 py-2 text-sm font-normal outline-none focus:border-blue-500" />
+          <input type="password" value={clave} onChange={(e) => setClave(e.target.value)} autoComplete="current-password" className="border border-slate-300 rounded-lg px-3 py-2 text-sm font-normal outline-none focus:border-blue-500" />
         </label>
         {error && <p className="text-xs text-red-700">{error}</p>}
         <button type="submit" disabled={enviando || !clave} className="bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white font-bold text-sm rounded-lg py-2.5 cursor-pointer flex items-center justify-center gap-2">

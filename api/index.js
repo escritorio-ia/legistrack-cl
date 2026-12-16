@@ -13275,6 +13275,95 @@ var init_relacionadosService = __esm({
   }
 });
 
+// server/services/usuariosService.ts
+var usuariosService_exports = {};
+__export(usuariosService_exports, {
+  actualizarUsuario: () => actualizarUsuario,
+  cambiarClave: () => cambiarClave,
+  claveSegura: () => claveSegura,
+  claveTemporal: () => claveTemporal,
+  correoValido: () => correoValido,
+  crearUsuario: () => crearUsuario,
+  idUsuario: () => idUsuario,
+  listarUsuarios: () => listarUsuarios,
+  obtenerUsuario: () => obtenerUsuario,
+  restablecerClave: () => restablecerClave,
+  validarIngreso: () => validarIngreso
+});
+import { randomBytes, scryptSync, timingSafeEqual as timingSafeEqual2 } from "crypto";
+function cifrar(clave2) {
+  const sal = randomBytes(16);
+  const h = scryptSync(clave2, sal, 64, { N: 16384, r: 8, p: 1 });
+  return `scrypt$16384$${sal.toString("base64")}$${h.toString("base64")}`;
+}
+function verificar(clave2, guardado) {
+  const [alg, n, sal, h] = String(guardado || "").split("$");
+  if (alg !== "scrypt" || !sal || !h) return false;
+  const esperado = Buffer.from(h, "base64");
+  const calc = scryptSync(clave2, Buffer.from(sal, "base64"), esperado.length, { N: Number(n) || 16384, r: 8, p: 1 });
+  return calc.length === esperado.length && timingSafeEqual2(calc, esperado);
+}
+function claveTemporal() {
+  const abc = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+  const b = randomBytes(12);
+  return Array.from(b, (x) => abc[x % abc.length]).join("").replace(/(.{4})(?=.)/g, "$1-");
+}
+async function obtenerUsuario(correo) {
+  const d = await leerDoc(`usuarios/${idUsuario(correo)}`).catch(() => null);
+  return d?.correo ? { ...publico(d), hash: String(d.hash || "") } : null;
+}
+async function listarUsuarios() {
+  const filas = await consultar({ from: [{ collectionId: "usuarios" }], select: { fields: ["correo", "nombre", "rol", "activo", "debeCambiar", "creado", "creadoPor", "ultimoIngreso"].map((f) => ({ fieldPath: f })) }, limit: 500 });
+  return filas.map((f) => publico(camposAObjeto(f.datos))).sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+async function validarIngreso(correo, clave2) {
+  const u = await obtenerUsuario(correo);
+  if (!u || !u.activo || !verificar(clave2, u.hash)) return null;
+  await escribirDoc(`usuarios/${idUsuario(correo)}`, { ultimoIngreso: (/* @__PURE__ */ new Date()).toISOString() }).catch(() => void 0);
+  const { hash, ...resto } = u;
+  return resto;
+}
+async function crearUsuario(datos, creadoPor) {
+  const correo = String(datos.correo || "").trim().toLowerCase();
+  if (!correoValido(correo)) throw new Error("Correo no v\xE1lido.");
+  if (await obtenerUsuario(correo)) throw new Error("Ya existe un usuario con ese correo.");
+  const clave2 = claveTemporal();
+  const usuario = { correo, nombre: String(datos.nombre || "").trim().slice(0, 80), rol: datos.rol === "admin" ? "admin" : "analista", activo: true, debeCambiar: true, creado: (/* @__PURE__ */ new Date()).toISOString(), creadoPor };
+  await escribirDoc(`usuarios/${idUsuario(correo)}`, { ...usuario, hash: cifrar(clave2) });
+  return { usuario, claveTemporal: clave2 };
+}
+async function actualizarUsuario(correo, cambios) {
+  if (!await obtenerUsuario(correo)) throw new Error("Usuario no encontrado.");
+  const c = {};
+  if (typeof cambios.activo === "boolean") c.activo = cambios.activo;
+  if (cambios.rol === "admin" || cambios.rol === "analista") c.rol = cambios.rol;
+  if (typeof cambios.nombre === "string") c.nombre = cambios.nombre.trim().slice(0, 80);
+  if (Object.keys(c).length) await escribirDoc(`usuarios/${idUsuario(correo)}`, c);
+}
+async function restablecerClave(correo) {
+  if (!await obtenerUsuario(correo)) throw new Error("Usuario no encontrado.");
+  const clave2 = claveTemporal();
+  await escribirDoc(`usuarios/${idUsuario(correo)}`, { hash: cifrar(clave2), debeCambiar: true });
+  return clave2;
+}
+async function cambiarClave(correo, actual, nueva) {
+  const u = await obtenerUsuario(correo);
+  if (!u || !verificar(actual, u.hash)) throw new Error("La contrase\xF1a actual no es correcta.");
+  if (!claveSegura(nueva)) throw new Error("La nueva contrase\xF1a debe tener al menos 10 caracteres, con letras y n\xFAmeros.");
+  if (actual === nueva) throw new Error("La nueva contrase\xF1a debe ser distinta de la actual.");
+  await escribirDoc(`usuarios/${idUsuario(correo)}`, { hash: cifrar(nueva), debeCambiar: false });
+}
+var idUsuario, correoValido, claveSegura, publico;
+var init_usuariosService = __esm({
+  "server/services/usuariosService.ts"() {
+    init_firestoreRest();
+    idUsuario = (correo) => String(correo || "").trim().toLowerCase().replace(/[^a-z0-9@._-]/g, "").replace(/[@.]/g, "_");
+    correoValido = (c) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c || "").trim());
+    claveSegura = (c) => String(c || "").length >= 10 && /[a-zA-Z]/.test(c) && /\d/.test(c);
+    publico = (d) => ({ correo: d.correo, nombre: d.nombre || "", rol: d.rol === "admin" ? "admin" : "analista", activo: d.activo !== false, debeCambiar: !!d.debeCambiar, creado: d.creado || "", creadoPor: d.creadoPor || "", ultimoIngreso: d.ultimoIngreso || void 0 });
+  }
+});
+
 // server/services/fichasProyectoService.ts
 var fichasProyectoService_exports = {};
 __export(fichasProyectoService_exports, {
@@ -14091,8 +14180,8 @@ function credencialesValidas(usuario, clave2) {
   const c = igualSeguro(String(clave2 || ""), process.env.ADMIN_CLAVE || "");
   return u && c;
 }
-function crearToken(usuario, ahora = Date.now()) {
-  const datos = Buffer.from(JSON.stringify({ u: usuario, exp: Math.floor(ahora / 1e3) + DURACION_S })).toString("base64url");
+function crearToken(usuario, ahora = Date.now(), extra = {}) {
+  const datos = Buffer.from(JSON.stringify({ u: usuario, r: extra.r || "admin", n: extra.n || "", exp: Math.floor(ahora / 1e3) + DURACION_S })).toString("base64url");
   return `${datos}.${firma(datos)}`;
 }
 function leerToken(token, ahora = Date.now()) {
@@ -14101,7 +14190,7 @@ function leerToken(token, ahora = Date.now()) {
   if (!datos || !f || !igualSeguro(f, firma(datos))) return null;
   try {
     const p = JSON.parse(Buffer.from(datos, "base64url").toString());
-    return p?.exp > Math.floor(ahora / 1e3) ? { u: String(p.u) } : null;
+    return p?.exp > Math.floor(ahora / 1e3) ? { u: String(p.u), r: p.r === "analista" ? "analista" : "admin", n: String(p.n || "") } : null;
   } catch {
     return null;
   }
@@ -14111,8 +14200,8 @@ function cookieDe(req) {
   return m ? decodeURIComponent(m[1]) : "";
 }
 var esSeguro = (req) => req.secure || String(req.headers["x-forwarded-proto"] || "").includes("https");
-function fijarSesion(req, res, usuario) {
-  res.setHeader("Set-Cookie", `${COOKIE}=${encodeURIComponent(crearToken(usuario))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DURACION_S}${esSeguro(req) ? "; Secure" : ""}`);
+function fijarSesion(req, res, usuario, extra = {}) {
+  res.setHeader("Set-Cookie", `${COOKIE}=${encodeURIComponent(crearToken(usuario, Date.now(), extra))}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${DURACION_S}${esSeguro(req) ? "; Secure" : ""}`);
 }
 function cerrarSesion(req, res) {
   res.setHeader("Set-Cookie", `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${esSeguro(req) ? "; Secure" : ""}`);
@@ -21068,31 +21157,103 @@ async function asegurarIndiceOficial() {
 }
 var apiRouter = Router();
 apiRouter.use((req, _res, next) => contextoRuta.run(req.path, next));
-apiRouter.get("/auth/estado", (req, res) => {
+apiRouter.get("/auth/estado", async (req, res) => {
   const s = sesionActual(req);
   const conf = authConfigurada();
   res.setHeader("Cache-Control", "no-store");
-  res.json({ autenticado: !!s, usuario: s?.u || null, configurado: conf.ok, falta: conf.falta });
+  let debeCambiar = false;
+  if (s && s.r === "analista" || s && s.u.includes("@")) {
+    const { obtenerUsuario: obtenerUsuario2 } = await Promise.resolve().then(() => (init_usuariosService(), usuariosService_exports));
+    const u = await obtenerUsuario2(s.u).catch(() => null);
+    if (u && !u.activo) {
+      cerrarSesion(req, res);
+      return res.json({ autenticado: false, usuario: null, configurado: conf.ok, falta: conf.falta });
+    }
+    debeCambiar = !!u?.debeCambiar;
+  }
+  res.json({ autenticado: !!s, usuario: s?.u || null, nombre: s?.n || null, rol: s?.r || null, debeCambiar, configurado: conf.ok, falta: conf.falta });
 });
 apiRouter.post("/auth/ingresar", async (req, res) => {
   const ip = String(req.headers["x-forwarded-for"] || req.socket.remoteAddress || "").split(",")[0].trim();
   if (!authConfigurada().ok) return res.status(503).json({ ok: false, error: `Ingreso no configurado en el servidor (falta ${authConfigurada().falta.join(", ")} en Vercel).` });
   if (demasiadosIntentos(ip)) return res.status(429).json({ ok: false, error: "Demasiados intentos. Espere 15 minutos." });
   const { usuario, clave: clave2 } = req.body || {};
-  if (!credencialesValidas(String(usuario || ""), String(clave2 || ""))) {
+  const nombreUsuario = String(usuario || "").trim().toLowerCase();
+  if (credencialesValidas(nombreUsuario, String(clave2 || ""))) {
+    limpiarFallos(ip);
+    fijarSesion(req, res, nombreUsuario, { r: "admin", n: "Administraci\xF3n" });
+    return res.json({ ok: true });
+  }
+  const { validarIngreso: validarIngreso2 } = await Promise.resolve().then(() => (init_usuariosService(), usuariosService_exports));
+  const u = await validarIngreso2(nombreUsuario, String(clave2 || "")).catch(() => null);
+  if (!u) {
     registrarFallo(ip);
     await new Promise((r) => setTimeout(r, 800));
     return res.status(401).json({ ok: false, error: "Usuario o contrase\xF1a incorrectos." });
   }
   limpiarFallos(ip);
-  fijarSesion(req, res, String(usuario).trim().toLowerCase());
-  res.json({ ok: true });
+  fijarSesion(req, res, u.correo, { r: u.rol, n: u.nombre });
+  res.json({ ok: true, debeCambiar: u.debeCambiar });
 });
 apiRouter.post("/auth/salir", (req, res) => {
   cerrarSesion(req, res);
   res.json({ ok: true });
 });
 apiRouter.use(exigirSesion);
+var soloAdmin = (req, res) => {
+  const s = sesionActual(req);
+  if (s?.r === "admin") return true;
+  res.status(403).json({ ok: false, error: "Solo un administrador puede administrar usuarios." });
+  return false;
+};
+apiRouter.post("/auth/cambiar-clave", async (req, res) => {
+  const s = sesionActual(req);
+  if (!s || !s.u.includes("@")) return res.status(400).json({ ok: false, error: "La cuenta de administraci\xF3n cambia su contrase\xF1a en las variables de Vercel." });
+  try {
+    const { cambiarClave: cambiarClave2 } = await Promise.resolve().then(() => (init_usuariosService(), usuariosService_exports));
+    await cambiarClave2(s.u, String(req.body?.actual || ""), String(req.body?.nueva || ""));
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+apiRouter.get("/usuarios", async (req, res) => {
+  if (!soloAdmin(req, res)) return;
+  try {
+    const { listarUsuarios: listarUsuarios2 } = await Promise.resolve().then(() => (init_usuariosService(), usuariosService_exports));
+    res.json({ usuarios: await listarUsuarios2() });
+  } catch (err) {
+    res.status(500).json({ usuarios: [], error: err?.message || String(err) });
+  }
+});
+apiRouter.post("/usuarios", async (req, res) => {
+  if (!soloAdmin(req, res)) return;
+  if (process.env.USUARIOS_ACTIVOS !== "true") return res.status(403).json({ ok: false, error: "La creaci\xF3n de usuarios est\xE1 en pausa (USUARIOS_ACTIVOS no est\xE1 activado en Vercel)." });
+  try {
+    const { crearUsuario: crearUsuario2 } = await Promise.resolve().then(() => (init_usuariosService(), usuariosService_exports));
+    const r = await crearUsuario2({ correo: String(req.body?.correo || ""), nombre: String(req.body?.nombre || ""), rol: req.body?.rol === "admin" ? "admin" : "analista" }, sesionActual(req)?.u || "");
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true, ...r });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err?.message || String(err) });
+  }
+});
+apiRouter.post("/usuarios/:correo", async (req, res) => {
+  if (!soloAdmin(req, res)) return;
+  try {
+    const m = await Promise.resolve().then(() => (init_usuariosService(), usuariosService_exports));
+    const correo = String(req.params.correo || "");
+    if (correo === sesionActual(req)?.u && (req.body?.activo === false || req.body?.rol === "analista")) return res.status(400).json({ ok: false, error: "No puede desactivarse ni quitarse el rol de administrador a s\xED mismo." });
+    if (req.body?.restablecer) {
+      res.setHeader("Cache-Control", "no-store");
+      return res.json({ ok: true, claveTemporal: await m.restablecerClave(correo) });
+    }
+    await m.actualizarUsuario(correo, { activo: req.body?.activo, rol: req.body?.rol, nombre: req.body?.nombre });
+    res.json({ ok: true });
+  } catch (err) {
+    res.status(400).json({ ok: false, error: err?.message || String(err) });
+  }
+});
 for (const metodo of ["get", "post", "put", "delete", "patch"]) {
   const original = apiRouter[metodo].bind(apiRouter);
   apiRouter[metodo] = (ruta, ...handlers) => original(
