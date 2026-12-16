@@ -14,7 +14,9 @@ const ESTADO = "registro_indice/drive_externo";
 const UA = { "User-Agent": "Mozilla/5.0 (compatible; LegislacionPP/1.0)" };
 
 export interface DocDrive { id: string; titulo: string; carpeta: string; modificado: string }
-export interface EstadoDoc { estado: "listo" | "sin_sesion" | "error" | "formato"; detalle?: string; videoId?: string; sesionId?: string; fecha?: string; comision?: string; camara?: string; en: string }
+export interface EstadoDoc { estado: "listo" | "sin_sesion" | "error" | "formato"; detalle?: string; videoId?: string; sesionId?: string; fecha?: string; comision?: string; camara?: string; intervenciones?: number; en: string }
+/** Informes redactados antes de la corrección de minutos (sin conteo de intervenciones): se rehacen. */
+export const debeRehacerse = (e?: EstadoDoc) => !!e && e.estado === "listo" && e.intervenciones == null;
 
 /** Lista los documentos de la carpeta y sus subcarpetas (vista pública de Drive). */
 export async function listarDrive(raiz = CARPETA_DRIVE): Promise<DocDrive[]> {
@@ -105,7 +107,7 @@ export async function procesarDocumento(doc: DocDrive): Promise<EstadoDoc> {
   await escribirDoc(`cola_transcripcion/${ses.id}`, { id: ses.id, estado: "informe_listo", camara: ses.camara, comision: ses.comisionNombre, comisionId: ses.comisionId || "", fecha: ses.fecha, videoId, boletines, tabla, fuente: "externa", intentos: 0, error: "", actualizado: en });
   const pend = await leerDoc("cola_transcripcion/_historial_pendiente").catch(() => null);
   await escribirDoc("cola_transcripcion/_historial_pendiente", { boletines: Array.from(new Set([...(pend?.boletines || []), ...boletines])) }).catch(() => undefined);
-  const e: EstadoDoc = { estado: "listo", videoId, sesionId: ses.id, fecha: ses.fecha, comision: ses.comisionNombre, camara: ses.camara, en };
+  const e: EstadoDoc = { estado: "listo", intervenciones: ((inf as any).informe?.puntos || []).reduce((n: number, p: any) => n + (p.intervenciones?.length || 0), 0), videoId, sesionId: ses.id, fecha: ses.fecha, comision: ses.comisionNombre, camara: ses.camara, en };
   await guardarEstado(doc.id, e);
   return e;
 }
@@ -119,7 +121,7 @@ export async function procesarSiguiente(rehacer?: string): Promise<{ hecho?: Doc
     const resultado = await procesarDocumento(doc);
     return { hecho: { ...doc, resultado }, quedan: docs.filter((d) => !estado[d.id]).length, total: docs.length };
   }
-  const pendientes = docs.filter((d) => { const e = estado[d.id]; return !e || (e.estado === "error" && Date.now() - Date.parse(e.en) > 3600_000); })
+  const pendientes = docs.filter((d) => { const e = estado[d.id]; return !e || debeRehacerse(e) || (e.estado === "error" && Date.now() - Date.parse(e.en) > 3600_000); })
     .sort((a, b) => b.titulo.localeCompare(a.titulo)); // más recientes primero (el título empieza con la fecha)
   if (!pendientes.length) return { quedan: 0, total: docs.length };
   const doc = pendientes[0];

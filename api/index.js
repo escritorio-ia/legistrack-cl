@@ -13557,6 +13557,7 @@ var init_fichasProyectoService = __esm({
 var transcripcionExternaService_exports = {};
 __export(transcripcionExternaService_exports, {
   CARPETA_DRIVE: () => CARPETA_DRIVE,
+  debeRehacerse: () => debeRehacerse,
   leerEstado: () => leerEstado,
   listarDrive: () => listarDrive,
   parsearTranscripcion: () => parsearTranscripcion,
@@ -13666,7 +13667,7 @@ async function procesarDocumento(doc) {
   await escribirDoc(`cola_transcripcion/${ses.id}`, { id: ses.id, estado: "informe_listo", camara: ses.camara, comision: ses.comisionNombre, comisionId: ses.comisionId || "", fecha: ses.fecha, videoId, boletines, tabla, fuente: "externa", intentos: 0, error: "", actualizado: en });
   const pend = await leerDoc("cola_transcripcion/_historial_pendiente").catch(() => null);
   await escribirDoc("cola_transcripcion/_historial_pendiente", { boletines: Array.from(/* @__PURE__ */ new Set([...pend?.boletines || [], ...boletines])) }).catch(() => void 0);
-  const e = { estado: "listo", videoId, sesionId: ses.id, fecha: ses.fecha, comision: ses.comisionNombre, camara: ses.camara, en };
+  const e = { estado: "listo", intervenciones: (inf.informe?.puntos || []).reduce((n, p) => n + (p.intervenciones?.length || 0), 0), videoId, sesionId: ses.id, fecha: ses.fecha, comision: ses.comisionNombre, camara: ses.camara, en };
   await guardarEstado(doc.id, e);
   return e;
 }
@@ -13680,14 +13681,14 @@ async function procesarSiguiente(rehacer) {
   }
   const pendientes = docs.filter((d) => {
     const e = estado[d.id];
-    return !e || e.estado === "error" && Date.now() - Date.parse(e.en) > 36e5;
+    return !e || debeRehacerse(e) || e.estado === "error" && Date.now() - Date.parse(e.en) > 36e5;
   }).sort((a, b) => b.titulo.localeCompare(a.titulo));
   if (!pendientes.length) return { quedan: 0, total: docs.length };
   const doc = pendientes[0];
   const resultado = await procesarDocumento(doc);
   return { hecho: { ...doc, resultado }, quedan: pendientes.length - 1, total: docs.length };
 }
-var CARPETA_DRIVE, ESTADO, UA2, aSeg, norm7;
+var CARPETA_DRIVE, ESTADO, UA2, debeRehacerse, aSeg, norm7;
 var init_transcripcionExternaService = __esm({
   "server/services/transcripcionExternaService.ts"() {
     init_firestoreRest();
@@ -13695,6 +13696,7 @@ var init_transcripcionExternaService = __esm({
     CARPETA_DRIVE = process.env.DRIVE_TRANSCRIPCIONES_ID || "1nkJzqZaod8qE8Xi_PiDNEzmJbY5jQ09p";
     ESTADO = "registro_indice/drive_externo";
     UA2 = { "User-Agent": "Mozilla/5.0 (compatible; LegislacionPP/1.0)" };
+    debeRehacerse = (e) => !!e && e.estado === "listo" && e.intervenciones == null;
     aSeg = (hms) => {
       const [h, m, s] = hms.split(":").map(Number);
       return h * 3600 + m * 60 + s;
@@ -21628,9 +21630,12 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
 });
 apiRouter.get("/transcripcion/externa/estado", async (_req, res) => {
   try {
-    const { listarDrive: listarDrive2, leerEstado: leerEstado2 } = await Promise.resolve().then(() => (init_transcripcionExternaService(), transcripcionExternaService_exports));
+    const { listarDrive: listarDrive2, leerEstado: leerEstado2, debeRehacerse: debeRehacerse2 } = await Promise.resolve().then(() => (init_transcripcionExternaService(), transcripcionExternaService_exports));
     const [docs, estado] = await Promise.all([listarDrive2(), leerEstado2().catch(() => ({}))]);
-    res.json({ docs: docs.map((d) => ({ ...d, ...estado[d.id] })) });
+    res.json({ docs: docs.map((d) => {
+      const e = estado[d.id];
+      return debeRehacerse2(e) ? d : { ...d, ...e, detalle: e?.detalle || (e?.estado === "listo" ? `${e.intervenciones} intervenciones registradas` : void 0) };
+    }) });
   } catch (err) {
     res.status(500).json({ docs: [], error: err?.message || String(err) });
   }

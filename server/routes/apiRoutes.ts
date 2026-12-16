@@ -677,9 +677,10 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
 // Transcripciones externas (Google Drive): estado y procesamiento de a un documento por llamada (informe con OpenAI).
 apiRouter.get("/transcripcion/externa/estado", async (_req: Request, res: Response) => {
   try {
-    const { listarDrive, leerEstado } = await import("../services/transcripcionExternaService");
+    const { listarDrive, leerEstado, debeRehacerse } = await import("../services/transcripcionExternaService");
     const [docs, estado] = await Promise.all([listarDrive(), leerEstado().catch(() => ({}))]);
-    res.json({ docs: docs.map((d) => ({ ...d, ...(estado as any)[d.id] })) });
+    // Un informe antiguo que debe rehacerse se muestra como pendiente.
+    res.json({ docs: docs.map((d) => { const e = (estado as any)[d.id]; return debeRehacerse(e) ? d : { ...d, ...e, detalle: e?.detalle || (e?.estado === "listo" ? `${e.intervenciones} intervenciones registradas` : undefined) }; }) });
   } catch (err: any) { res.status(500).json({ docs: [], error: err?.message || String(err) }); }
 });
 apiRouter.post("/transcripcion/externa/procesar", async (req: Request, res: Response) => {
