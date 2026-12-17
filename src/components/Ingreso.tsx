@@ -1,5 +1,8 @@
-import React, { useEffect, useState } from "react";
-import { Lock, LogOut, Loader2 } from "lucide-react";
+import React, { createContext, useEffect, useState } from "react";
+import { Lock, Loader2 } from "lucide-react";
+
+/** Cerrar sesión, para el menú de la cuenta en el encabezado. */
+export const SalirContexto = createContext<() => void>(() => {});
 
 /**
  * Puerta de ingreso: la aplicación solo se muestra con sesión iniciada (cookie del servidor).
@@ -129,11 +132,6 @@ export default function Ingreso({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <>
-      {children}
-      <button onClick={salir} title="Cerrar sesión" className="fixed bottom-3 left-3 z-40 bg-white/90 border border-slate-200 shadow-sm rounded-full px-3 py-1.5 text-[11px] font-bold text-slate-600 hover:text-slate-900 flex items-center gap-1 cursor-pointer">
-        <LogOut className="w-3.5 h-3.5" /> Salir
-      </button>
-    </>
+    <SalirContexto.Provider value={salir}>{children}</SalirContexto.Provider>
   );
 }

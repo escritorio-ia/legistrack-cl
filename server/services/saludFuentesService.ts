@@ -13,6 +13,16 @@ const porTiempo = (fuente: string, ultima: string | null, maxHoras: number, deta
   return { fuente, ultima, estado: h === Infinity ? "falla" : h > maxHoras * 3 ? "falla" : h > maxHoras ? "atrasada" : "ok", detalle: `${detalle} · último envío ${txtHoras(h)}`, accion: h > maxHoras ? accion : undefined };
 };
 
+/** Lo que ve quien no administra: qué dato falta y desde cuándo, sin instrucciones ni nombres de servicios que no puede usar. */
+export function fuentesSinDetalleTecnico(fuentes: EstadoFuente[]): EstadoFuente[] {
+  return fuentes.filter((f) => !/^Cuota/.test(f.fuente)).map(({ fuente, estado, ultima }) => ({
+    fuente: fuente.replace(/\s*\([^)]*\)$/, ""), estado, ultima,
+    detalle: /^Base de datos/.test(fuente) ? "no responde por ahora"
+      : /^Transcripción/.test(fuente) ? (estado === "ok" ? "activa" : "en pausa")
+      : ultima ? `último dato ${txtHoras(horasDesde(ultima))}` : estado === "ok" ? "al día" : "sin datos recientes",
+  }));
+}
+
 let memoria: { en: number; datos: { generado: string; fuentes: EstadoFuente[] } } | null = null;
 export async function saludFuentes(): Promise<{ generado: string; fuentes: EstadoFuente[] }> {
   if (memoria && Date.now() - memoria.en < 10 * 60 * 1000) return memoria.datos;

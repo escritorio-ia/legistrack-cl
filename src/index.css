@@ -25,6 +25,18 @@
   background: rgba(100, 116, 139, 0.6);
 }
 
+/* Letra legible en pantalla: ningún texto bajo 11 px, ni bajo 12 px en celular. Al imprimir se respeta el tamaño original. */
+@media screen {
+  :is([class*="text-[8px]"], [class*="text-[8.5px]"], [class*="text-[9px]"], [class*="text-[9.5px]"], [class*="text-[10px]"], [class*="text-[10.5px]"]) {
+    font-size: 11px;
+  }
+}
+@media screen and (max-width: 640px) {
+  :is([class*="text-[8px]"], [class*="text-[8.5px]"], [class*="text-[9px]"], [class*="text-[9.5px]"], [class*="text-[10px]"], [class*="text-[10.5px]"], [class*="text-[11px]"], [class*="text-[11.5px]"]) {
+    font-size: 12px;
+  }
+}
+
 /* Hide scrollbar utility for clean horizontal swipe on mobile */
 .no-scrollbar::-webkit-scrollbar {
   display: none;

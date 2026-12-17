@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { CalendarDays, Search, RefreshCw, ChevronDown, ChevronUp, MapPin, Users, ExternalLink, Star, Clock } from "lucide-react";
-import { conSuspension } from "../utils/citaciones";
-import { parseFechaSesion } from "../utils/dateUtils";
+import { conSuspension, fechaCitacion, yaTermino } from "../utils/citaciones";
 
 export interface CitacionesSemanaWidgetProps {
   followedProys?: string[];
@@ -53,7 +52,7 @@ function normalizar(cruda: any): Cita {
     camara: esSenado ? "Senado" : "Cámara",
     comision: esSenado ? nombreComision(c.comision || "") : (/^CEI\b/i.test(c.comisionNombre || "") ? c.comisionNombre : nombreComision(c.comisionNombre || c.comision || "")),
     comisionId: !esSenado && c.comisionSlug ? `cd-${c.comisionSlug}` : undefined,
-    fecha: parseFechaSesion(String(c.fecha || "").replace(/^[^,]*,\s*/, "")) || parseFechaSesion(c.fecha),
+    fecha: fechaCitacion(c.fecha),
     hora: String(c.hora || "").replace(/\s*hrs?\.?$/i, ""),
     minutos: minutosDe(c.hora),
     lugar: String(c.lugar || ""),
@@ -165,7 +164,7 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
     return grupos;
   }, [filtradas]);
 
-  // Destacadas: sesiones de hoy en adelante que tratan proyectos que sigue, con urgencia, o de comisiones que sigue.
+  // Destacadas: sesiones que aún no terminan y que tratan proyectos que sigue, con urgencia, o de comisiones que sigue.
   const normB = (b: string) => b.replace(/\./g, "");
   const motivoDestacada = (c: Cita): string => {
     const seguido = c.boletines.find((b) => followedProys.some((f) => normB(f) === normB(b)));
@@ -175,7 +174,7 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
     if (followedComs.includes(c.comision)) return "Comisión que sigues";
     return "";
   };
-  const destacadas = useMemo(() => alcance !== "proximas" ? [] : filtradas.filter((c) => !c.suspendida && motivoDestacada(c)).slice(0, 8),
+  const destacadas = useMemo(() => alcance !== "proximas" ? [] : filtradas.filter((c) => !c.suspendida && !yaTermino(c) && motivoDestacada(c)).slice(0, 8),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [filtradas, urgencias, followedProys, followedComs, alcance]);
   const ahoraMin = new Date().getHours() * 60 + new Date().getMinutes();

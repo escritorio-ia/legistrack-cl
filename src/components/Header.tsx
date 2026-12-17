@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 
 import LegisSearchBar from "./LegisSearchBar";
+import MenuCuenta from "./MenuCuenta";
 
 interface HeaderProps {
   currentView: string;
@@ -191,15 +192,7 @@ export default function Header({
           </button>
 
           {/* User Profile Avatar */}
-          <div className="flex items-center gap-2 border-l border-slate-200 pl-2 sm:pl-3">
-            <div className="text-right hidden sm:block">
-              <p className="text-xs font-bold text-slate-800 leading-tight">{sesionUsuario?.nombre || sesionUsuario?.usuario || "…"}</p>
-              <p className="text-[10px] text-slate-400 font-medium tracking-tight">{sesionUsuario?.rol === "admin" ? "Administración" : sesionUsuario?.rol === "analista" ? "Analista" : ""}</p>
-            </div>
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-tr from-blue-600 to-indigo-600 text-white flex items-center justify-center font-bold text-xs shadow-xs ring-2 ring-slate-100">
-              {String(sesionUsuario?.nombre || sesionUsuario?.usuario || "?").split(/[\s@._]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("")}
-            </div>
-          </div>
+          <MenuCuenta nombre={sesionUsuario?.nombre || sesionUsuario?.usuario || ""} rol={sesionUsuario?.rol} />
         </div>
       </header>
 

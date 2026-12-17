@@ -693,9 +693,13 @@ apiRouter.post("/transcripcion/externa/procesar", async (req: Request, res: Resp
   catch (err: any) { res.status(500).json({ error: err?.message || String(err) }); }
 });
 
-// Salud de las fuentes: qué dato dejó de llegar y qué hacer.
-apiRouter.get("/salud-fuentes", async (_req: Request, res: Response) => {
-  try { const { saludFuentes } = await import("../services/saludFuentesService"); res.json(await saludFuentes()); }
+// Salud de las fuentes: qué dato dejó de llegar. Qué hacer (extensión, saldos, cuotas) lo ve solo administración.
+apiRouter.get("/salud-fuentes", async (req: Request, res: Response) => {
+  try {
+    const { saludFuentes, fuentesSinDetalleTecnico } = await import("../services/saludFuentesService");
+    const d = await saludFuentes();
+    res.json(sesionActual(req)?.r === "admin" ? d : { ...d, fuentes: fuentesSinDetalleTecnico(d.fuentes) });
+  }
   catch (err: any) { res.status(500).json({ fuentes: [], error: err?.message || String(err) }); }
 });
 

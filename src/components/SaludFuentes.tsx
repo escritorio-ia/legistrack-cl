@@ -13,7 +13,7 @@ export default function SaludFuentes({ soloProblemas = false }: { soloProblemas?
     if (!problemas.length) return null;
     return (
       <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 text-[13px] text-amber-900">
-        <p className="font-bold flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" /> {problemas.length === 1 ? "Una fuente de datos" : `${problemas.length} fuentes de datos`} con problemas: las alertas pueden estar incompletas.</p>
+        <p className="font-bold flex items-center gap-1.5"><AlertTriangle className="w-4 h-4" /> {problemas.length === 1 ? "Una fuente de datos" : `${problemas.length} fuentes de datos`} con problemas: las alertas pueden estar incompletas.{problemas.some((p) => p.accion) ? "" : " Administración ve aquí cómo resolverlo."}</p>
         <ul className="mt-1 space-y-0.5">{problemas.map((p) => <li key={p.fuente}><b>{p.fuente}:</b> {p.detalle}{p.accion ? ` — ${p.accion}` : ""}</li>)}</ul>
       </div>
     );
@@ -22,7 +22,7 @@ export default function SaludFuentes({ soloProblemas = false }: { soloProblemas?
   return (
     <section className="bg-white border border-slate-200 rounded-2xl p-5">
       <h2 className="text-base font-black text-slate-900 flex items-center gap-2"><Activity className="w-5 h-5 text-blue-600" /> Estado de las fuentes</h2>
-      <p className="text-[11px] text-slate-500 mb-3">Cuándo llegó por última vez cada dato. Si una fuente se atrasa, aquí se ve qué hacer.</p>
+      <p className="text-[11px] text-slate-500 mb-3">Cuándo llegó por última vez cada dato. Si una fuente se atrasa, administración ve aquí qué hacer.</p>
       <ul className="divide-y divide-slate-100">{f.map((x) => (
         <li key={x.fuente} className="py-2 flex gap-2 text-[13px]"><Icono e={x.estado} /><div><p className="font-semibold text-slate-800">{x.fuente}</p><p className="text-slate-600">{x.detalle}</p>{x.accion && <p className="text-amber-800">{x.accion}</p>}</div></li>
       ))}</ul>

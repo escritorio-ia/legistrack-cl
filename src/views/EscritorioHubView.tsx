@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { citacionesVigentes } from "../utils/citaciones";
+import { resumenCitaciones } from "../utils/citaciones";
 import { Globe, TrendingUp, Scale, AlertTriangle, Bell, Radio } from "lucide-react";
 import CitacionesCamaraWidget from "../components/CitacionesSemanaWidget";
 import MisProyectos from "../components/MisProyectos";
@@ -16,23 +16,18 @@ interface EscritorioHubViewProps {
 const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const fechaLarga = (d: Date) => `${DIAS[d.getDay()][0].toUpperCase()}${DIAS[d.getDay()].slice(1)} ${d.getDate()} de ${MESES[d.getMonth()]} de ${d.getFullYear()}`;
-const esHoy = (f: string) => {
-  const d = new Date(); const dd = String(d.getDate()).padStart(2, "0"), mm = String(d.getMonth() + 1).padStart(2, "0");
-  return f === `${dd}/${mm}/${d.getFullYear()}` || new RegExp(`\\b0?${d.getDate()} DE ${MESES[d.getMonth()].toUpperCase()} DE ${d.getFullYear()}`).test(String(f).toUpperCase());
-};
 
 /** Inicio: el día en el Congreso (sesiones de hoy, destacadas), proyectos seguidos y alertas, con cifras reales. */
 export default function EscritorioHubView({ setView, setSelectedProyectoId, setSelectedComisionId, followedProys = [], followedComs = [], toggleFollowCom }: EscritorioHubViewProps) {
-  const [cifras, setCifras] = useState<{ hoyC: number; hoyS: number; semana: number; suspHoy?: number; camaraLeida?: string; senadoLeida?: string } | null>(null);
+  const [cifras, setCifras] = useState<(ReturnType<typeof resumenCitaciones> & { camaraLeida?: string }) | null>(null);
   const [fichas, setFichas] = useState<number | null>(null);
   const [alertas, setAlertas] = useState<any[] | null>(null);
 
   useEffect(() => {
     fetch("/api/comisiones/citaciones").then((r) => r.json()).then((d) => {
       const cam: any[] = d?.camara?.todas || d?.camara?.citaciones || [], sen: any[] = d?.senado?.citaciones || [];
-      const hoyCam = cam.filter((c) => esHoy(c.fecha)), enPie = citacionesVigentes(hoyCam).length;
-      setCifras({ hoyC: enPie, suspHoy: hoyCam.length - enPie, hoyS: sen.filter((c) => esHoy(c.fecha)).length, semana: cam.length + sen.length, camaraLeida: d?.fuentes?.camara?.actualizado, senadoLeida: d?.fuentes?.senado?.actualizado });
-    }).catch(() => setCifras({ hoyC: 0, hoyS: 0, semana: 0 }));
+      setCifras({ ...resumenCitaciones(cam, sen), camaraLeida: d?.fuentes?.camara?.actualizado });
+    }).catch(() => setCifras(resumenCitaciones([], [])));
     fetch("/api/proyectos/urgencias?boletines=").then((r) => r.json()).then((d) => setFichas(Number(d?.conFicha) || 0)).catch(() => setFichas(null));
     if (followedProys.length) fetch(`/api/alertas?boletines=${encodeURIComponent(followedProys.join(","))}`).then((r) => r.json()).then((a) => setAlertas(Array.isArray(a) ? a : [])).catch(() => setAlertas([]));
     else setAlertas([]);
@@ -57,7 +52,7 @@ export default function EscritorioHubView({ setView, setSelectedProyectoId, setS
         <div className="relative z-10 grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 mt-5 pt-5 border-t border-slate-800/80">
           {[
             { t: "Sesiones hoy", v: cifras ? cifras.hoyC + cifras.hoyS : "…", d: cifras ? `${cifras.hoyC} Cámara · ${cifras.hoyS} Senado${cifras.suspHoy ? ` · ${cifras.suspHoy} suspendida${cifras.suspHoy > 1 ? "s" : ""}` : ""}` : "cargando", c: "text-white" },
-            { t: "Citaciones publicadas", v: cifras ? cifras.semana : "…", d: "semana en curso y próxima", c: "text-blue-400" },
+            { t: "Citaciones por venir", v: cifras ? cifras.proxC + cifras.proxS : "…", d: cifras ? `${cifras.proxC} Cámara · ${cifras.proxS} Senado · desde hoy` : "cargando", c: "text-blue-400" },
             { t: "Proyectos que sigues", v: followedProys.length, d: alertas === null ? "…" : alertas.length ? `${alertas.length} alerta(s)` : "sin alertas nuevas", c: "text-emerald-400" },
             { t: "Fichas oficiales", v: fichas ?? "…", d: "con tramitación del Senado", c: "text-amber-400" },
           ].map((x) => (
