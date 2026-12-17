@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { citacionesVigentes } from "../utils/citaciones";
 import { Globe, TrendingUp, Scale, AlertTriangle, Bell, Radio } from "lucide-react";
 import CitacionesCamaraWidget from "../components/CitacionesSemanaWidget";
 import MisProyectos from "../components/MisProyectos";
@@ -22,14 +23,15 @@ const esHoy = (f: string) => {
 
 /** Inicio: el día en el Congreso (sesiones de hoy, destacadas), proyectos seguidos y alertas, con cifras reales. */
 export default function EscritorioHubView({ setView, setSelectedProyectoId, setSelectedComisionId, followedProys = [], followedComs = [], toggleFollowCom }: EscritorioHubViewProps) {
-  const [cifras, setCifras] = useState<{ hoyC: number; hoyS: number; semana: number; camaraLeida?: string; senadoLeida?: string } | null>(null);
+  const [cifras, setCifras] = useState<{ hoyC: number; hoyS: number; semana: number; suspHoy?: number; camaraLeida?: string; senadoLeida?: string } | null>(null);
   const [fichas, setFichas] = useState<number | null>(null);
   const [alertas, setAlertas] = useState<any[] | null>(null);
 
   useEffect(() => {
     fetch("/api/comisiones/citaciones").then((r) => r.json()).then((d) => {
       const cam: any[] = d?.camara?.todas || d?.camara?.citaciones || [], sen: any[] = d?.senado?.citaciones || [];
-      setCifras({ hoyC: cam.filter((c) => esHoy(c.fecha)).length, hoyS: sen.filter((c) => esHoy(c.fecha)).length, semana: cam.length + sen.length, camaraLeida: d?.fuentes?.camara?.actualizado, senadoLeida: d?.fuentes?.senado?.actualizado });
+      const hoyCam = cam.filter((c) => esHoy(c.fecha)), enPie = citacionesVigentes(hoyCam).length;
+      setCifras({ hoyC: enPie, suspHoy: hoyCam.length - enPie, hoyS: sen.filter((c) => esHoy(c.fecha)).length, semana: cam.length + sen.length, camaraLeida: d?.fuentes?.camara?.actualizado, senadoLeida: d?.fuentes?.senado?.actualizado });
     }).catch(() => setCifras({ hoyC: 0, hoyS: 0, semana: 0 }));
     fetch("/api/proyectos/urgencias?boletines=").then((r) => r.json()).then((d) => setFichas(Number(d?.conFicha) || 0)).catch(() => setFichas(null));
     if (followedProys.length) fetch(`/api/alertas?boletines=${encodeURIComponent(followedProys.join(","))}`).then((r) => r.json()).then((a) => setAlertas(Array.isArray(a) ? a : [])).catch(() => setAlertas([]));
@@ -54,7 +56,7 @@ export default function EscritorioHubView({ setView, setSelectedProyectoId, setS
         </div>
         <div className="relative z-10 grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 mt-5 pt-5 border-t border-slate-800/80">
           {[
-            { t: "Sesiones hoy", v: cifras ? cifras.hoyC + cifras.hoyS : "…", d: cifras ? `${cifras.hoyC} Cámara · ${cifras.hoyS} Senado` : "cargando", c: "text-white" },
+            { t: "Sesiones hoy", v: cifras ? cifras.hoyC + cifras.hoyS : "…", d: cifras ? `${cifras.hoyC} Cámara · ${cifras.hoyS} Senado${cifras.suspHoy ? ` · ${cifras.suspHoy} suspendida${cifras.suspHoy > 1 ? "s" : ""}` : ""}` : "cargando", c: "text-white" },
             { t: "Citaciones publicadas", v: cifras ? cifras.semana : "…", d: "semana en curso y próxima", c: "text-blue-400" },
             { t: "Proyectos que sigues", v: followedProys.length, d: alertas === null ? "…" : alertas.length ? `${alertas.length} alerta(s)` : "sin alertas nuevas", c: "text-emerald-400" },
             { t: "Fichas oficiales", v: fichas ?? "…", d: "con tramitación del Senado", c: "text-amber-400" },

@@ -22,6 +22,7 @@ import {
   findComisionMetaById,
   generateFullComisionData
 } from "../../src/data/comisionesData";
+import { citacionesVigentes } from "../../src/utils/citaciones";
 import { performUnifiedSearch } from "../../src/utils/searchEngine";
 import { resolveProyecto, getAllMasterProyectos, registrarIndiceOficial, indiceOficialRegistrado } from "../../src/utils/proyectosResolver";
 /** Registra (una vez por instancia) el listado oficial de proyectos de la Cámara como base de búsqueda. */
@@ -1107,7 +1108,7 @@ async function sesionesPorBoletin(): Promise<Record<string, any[]>> {
   };
 
   if (estadoCitacionesCamara.fuente === "vivo") {
-    for (const c of ((camaraData as any).todas || [])) {
+    for (const c of citacionesVigentes<any>((camaraData as any).todas)) {
       for (const b of (c.boletinesRelacionados || [])) {
         agregar(b, {
           sesionId: `camara-${c.fecha}-${c.comisionNombre}`.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
@@ -1685,28 +1686,30 @@ apiRouter.get("/comision/:id", async (req: Request, res: Response) => {
                 fecha: rc.fecha,
                 hora: rc.hora,
                 lugar: rc.lugar,
-                tipo: rc.tipo || "Sesión de Comisión",
+                tipo: rc.suspendida ? "Sesión suspendida" : rc.tipo || "Sesión de Comisión",
                 materia: rc.materia,
                 invitados: rc.invitados,
                 citacionNumero: rc.citacionNumero,
                 acuerdosCount: 0,
                 completada: false,
+                ...(rc.suspendida ? { suspendida: true } : {}),
                 tabla: rc.tabla
               })),
               ...fullComision.sesiones.filter(s => !s.id.startsWith("ses-semana-"))
             ];
-            fullComision.proximaSesion = {
-              id: comLiveCit[0].id || "ses-prox-live",
-              fecha: comLiveCit[0].fecha,
-              hora: comLiveCit[0].hora,
-              lugar: comLiveCit[0].lugar,
-              modalidad: comLiveCit[0].modalidad || "No informada",
-              citacionNumero: comLiveCit[0].citacionNumero,
-              tipo: comLiveCit[0].tipo,
-              materia: comLiveCit[0].materia,
-              invitados: comLiveCit[0].invitados,
+            const enPie = citacionesVigentes<any>(comLiveCit)[0];
+            fullComision.proximaSesion = enPie && {
+              id: enPie.id || "ses-prox-live",
+              fecha: enPie.fecha,
+              hora: enPie.hora,
+              lugar: enPie.lugar,
+              modalidad: enPie.modalidad || "No informada",
+              citacionNumero: enPie.citacionNumero,
+              tipo: enPie.tipo,
+              materia: enPie.materia,
+              invitados: enPie.invitados,
               acuerdosCount: 0,
-              tabla: comLiveCit[0].tabla || [comLiveCit[0].materia]
+              tabla: enPie.tabla || [enPie.materia]
             };
           }
         }
@@ -1736,7 +1739,7 @@ apiRouter.get("/comision/:id", async (req: Request, res: Response) => {
     // oficial suelen ser la MISMA sesión real el mismo día con IDs distintos
     // (p. ej. "ses-semana-live-1" y "ses-agri-08sep2026").
     fullComision.sesiones = mergeSesionesDuplicadas(
-      fullComision.sesiones.map((s: any) => (isSessionDatePassed(s.fecha) ? { ...s, completada: true } : s))
+      fullComision.sesiones.map((s: any) => (isSessionDatePassed(s.fecha) && !s.suspendida ? { ...s, completada: true } : s))
     ).sort(compareSesionesDesc);
 
     // La próxima sesión es la citación futura más cercana; si ya pasó y no hay otra, se omite.
@@ -1870,7 +1873,7 @@ apiRouter.get("/pizarra", exigirTokenPizarra, async (req: Request, res: Response
       }
       porComision.set(comision, set);
     };
-    for (const c of ((camara as any).todas || []) as any[]) registrar(c.comisionNombre, c.boletinesRelacionados);
+    for (const c of citacionesVigentes<any>((camara as any).todas)) registrar(c.comisionNombre, c.boletinesRelacionados);
     for (const c of ((senado as any).citaciones || (senado as any).todas || []) as any[]) registrar(c.comision, c.boletines);
   } catch {
     agendaDisponible = false;
@@ -1975,7 +1978,7 @@ apiRouter.post("/alertas/evaluar-topicos", async (req: Request, res: Response) =
     ]);
 
     const candidatos = [
-      ...(((camaraData as any).todas || []) as any[]).map((c: any) => ({
+      ...citacionesVigentes<any>((camaraData as any).todas).map((c: any) => ({
         chamber: "Cámara de Diputados",
         comision: c.comisionNombre || "Comisión",
         fecha: c.fecha || "",

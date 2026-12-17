@@ -17,6 +17,8 @@ export interface SesionRegistradaUI {
   invitados: string | null;
   resultado: string | null;
   enlaces: string[];
+  /** Citada pero no realizada (fracasada o suspendida). */
+  fracasada?: boolean;
 }
 
 export interface TranscripcionUI { videoId: string; fecha?: string; comision?: string; segmentos: { segundos: number; orador: string; texto: string }[] }
@@ -48,7 +50,7 @@ const SEG_MAX = 600; // una intervención no se cuenta como más de 10 minutos (
 export function calcularMetricasBoletin(boletin: string, sesiones: SesionRegistradaUI[], transcripciones: TranscripcionUI[] = [], hoy: Date = new Date()): MetricasBoletin {
   const b = normalizarBoletin(boletin);
   const hoyIso = `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, "0")}-${String(hoy.getDate()).padStart(2, "0")}`;
-  const conFecha = sesiones.filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s.fecha)).sort((a, c) => a.fecha.localeCompare(c.fecha));
+  const conFecha = sesiones.filter((s) => !s.fracasada && /^\d{4}-\d{2}-\d{2}$/.test(s.fecha)).sort((a, c) => a.fecha.localeCompare(c.fecha));
   const realizadas = conFecha.filter((s) => s.fecha <= hoyIso);
   const programadas = conFecha.filter((s) => s.fecha > hoyIso);
   const ultima = realizadas.at(-1)?.fecha || null;

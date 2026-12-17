@@ -5,6 +5,7 @@
 //  2) Citaciones semanales guardadas en Firestore (citaciones_camara/semana_*),
 //     que envía la extensión: aportan hora, sala, materia, tabla e invitados.
 // Ambas se unen por comisión y fecha. No se agrega contenido que no esté en ellas.
+import { conSuspension } from "../../src/utils/citaciones";
 import { cache } from "./cacheService";
 import { CANALES_YOUTUBE, detallesVideos } from "./youtubeService";
 
@@ -110,7 +111,7 @@ export async function resultadosCamaraHistoricos(): Promise<any[]> {
   const out: any[] = [];
   for (const doc of docs) {
     if (!/\/resultados_[^/]+$/.test(doc.name || "")) continue;
-    try { out.push(...(JSON.parse(doc.fields?.payload?.stringValue || "{}").resultados || [])); } catch { /* ilegible */ }
+    try { out.push(...(JSON.parse(doc.fields?.payload?.stringValue || "{}").resultados || []).map(conSuspension)); } catch { /* ilegible */ }
   }
   return out;
 }
@@ -134,13 +135,13 @@ async function documentosCitacionesCamara(): Promise<any[]> {
 
 /** Todas las semanas de citaciones de la Cámara guardadas en Firestore (caché 15 min). */
 export async function citacionesCamaraHistoricas(): Promise<any[]> {
-  return cache.wrap("citaciones_camara_historicas_v2", 15 * 60 * 1000, async () => {
+  return cache.wrap("citaciones_camara_historicas_v3", 15 * 60 * 1000, async () => {
     const out: any[] = [];
     for (const doc of await documentosCitacionesCamara()) {
       if (!/\/semana_[^/]+$/.test(doc.name || "")) continue;
       try {
         const reg = JSON.parse(doc.fields?.payload?.stringValue || "null");
-        for (const c of reg?.datos?.todas || []) out.push({ ...c, _semana: reg.semana });
+        for (const c of reg?.datos?.todas || []) out.push({ ...conSuspension<any>(c), _semana: reg.semana });
       } catch { /* documento ilegible */ }
     }
     return out;
@@ -192,6 +193,8 @@ export interface SesionCamaraHist {
   tabla?: string[]; videoUrl?: string; duracionVideo?: string; completada: boolean; acuerdosCount: number; fuente: string;
   /** Resultado oficial publicado por la Cámara (lo realizado en la sesión). */
   actaTexto?: string;
+  /** La citación fue suspendida (camara.cl). */
+  suspendida?: boolean;
 }
 
 export async function sesionesCamaraDeComision(slug: string, nombre: string): Promise<SesionCamaraHist[]> {
@@ -206,18 +209,19 @@ export async function sesionesCamaraDeComision(slug: string, nombre: string): Pr
   for (const c of citas) {
     if (c.comisionSlug !== slug) continue;
     const f = fechaCitacion(c.fecha);
-    if (!f) continue;
+    if (!f || (c.suspendida && porFecha.has(f))) continue; // otra sesión del mismo día sí quedó en pie
     porFecha.set(f, {
-      id: `ses-cd-hist-${f}`, fecha: f, hora: c.hora, lugar: c.lugar, tipo: c.tipo || "Sesión de Comisión",
+      id: `ses-cd-hist-${f}`, fecha: f, hora: c.hora, lugar: c.lugar, tipo: c.suspendida ? "Sesión suspendida" : c.tipo || "Sesión de Comisión",
+      ...(c.suspendida ? { suspendida: true } : {}),
       materia: c.materia || "Materia no informada", invitados: /^no informado/i.test(c.invitados || "") ? "" : (c.invitados || ""),
-      tabla: c.tabla, completada: f < hoy, acuerdosCount: 0, fuente: "Citación oficial (camara.cl)"
+      tabla: c.tabla, completada: f < hoy && !c.suspendida, acuerdosCount: 0, fuente: "Citación oficial (camara.cl)"
     });
   }
   // Resultado oficial de la sesión (lo realizado, exposiciones y asistentes).
   for (const r of resultados) {
     if (r.comisionSlug !== slug) continue;
     const f = fechaCitacion(r.fecha);
-    if (!f || !r.resultado) continue;
+    if (!f || !r.resultado || r.suspendida) continue;
     const previa = porFecha.get(f);
     const base: SesionCamaraHist = previa || {
       id: `ses-cd-hist-${f}`, fecha: f, hora: r.hora, lugar: r.lugar, tipo: "Sesión de Comisión",
@@ -230,7 +234,7 @@ export async function sesionesCamaraDeComision(slug: string, nombre: string): Pr
     if (!mismaComision(v.comision, nombre)) continue;
     const previa = porFecha.get(v.fecha);
     const video = { videoUrl: `https://www.youtube.com/watch?v=${v.videoId}`, duracionVideo: v.duracion };
-    if (previa) porFecha.set(v.fecha, { ...previa, ...video, completada: true, fuente: "Citación oficial y video oficial" });
+    if (previa) porFecha.set(v.fecha, { ...previa, ...video, ...(previa.suspendida ? { suspendida: false, tipo: "Sesión de Comisión" } : {}), completada: true, fuente: "Citación oficial y video oficial" });
     else porFecha.set(v.fecha, {
       id: `ses-cd-hist-${v.fecha}`, fecha: v.fecha, tipo: "Sesión de Comisión", materia: "Materia no informada (sesión registrada en el canal oficial de YouTube)",
       invitados: "", completada: true, acuerdosCount: 0, ...video, fuente: "Video oficial (YouTube de la Cámara)"

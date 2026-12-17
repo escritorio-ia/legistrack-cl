@@ -73,6 +73,13 @@ export const limpiarEtapa = (etapa: string): string => String(etapa || "").repla
 export const tramitacionTerminada = (p: { etapa?: string; estado?: string }): boolean =>
   /tramitaci[oó]n\s+terminada/i.test(`${p.etapa || ""} ${p.estado || ""}`) || p.estado === "Publicado como Ley";
 
+/** Proyecto que ya no se tramita según el estado oficial (publicado, archivado, retirado…). */
+export const tramitacionCerrada = (p: { estado?: string }): boolean =>
+  /publicad|promulgad|archivad|retirad|rechazad|desestimad|inadmisible|inconstitucional|terminad/i.test(p.estado || "");
+/** Proyecto que el estado oficial da por "En tramitación". Un estado no informado no se supone. */
+export const enTramitacion = (p: { estado?: string }): boolean => !tramitacionCerrada(p) && /en\s+(tramitaci|discusi|sala)/i.test(p.estado || "");
+export const contarEnTramite = (lista?: { estado?: string }[]): number => (lista || []).filter(enTramitacion).length;
+
 export function etapaActual(p: { etapa?: string; subetapa?: string; estado?: string; timeline?: HitoTramite[] }): EtapaPipeline {
   const texto = `${p.etapa || ""} ${p.subetapa || ""} ${p.estado || ""}`.toLowerCase();
   const terminada = TERMINADA.test(texto) || PUBLICADA.test(texto);

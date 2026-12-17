@@ -72,8 +72,8 @@ export function compareSesionesDesc(a: { fecha?: string; id?: string }, b: { fec
 }
 
 /** La sesión futura (o de hoy) más cercana. undefined si no hay ninguna con fecha reconocible. */
-export function proximaSesionDe<T extends { fecha?: string }>(sesiones: T[]): T | undefined {
-  return sesiones.filter((s) => parseFechaSesion(s.fecha) && !isSessionDatePassed(s.fecha)).sort(compareSesionesDesc).pop();
+export function proximaSesionDe<T extends { fecha?: string; suspendida?: boolean }>(sesiones: T[]): T | undefined {
+  return sesiones.filter((s) => !s.suspendida && parseFechaSesion(s.fecha) && !isSessionDatePassed(s.fecha)).sort(compareSesionesDesc).pop();
 }
 
 export function getDaysRemaining(fechaStr?: string): string {
@@ -90,7 +90,8 @@ export function getDaysRemaining(fechaStr?: string): string {
 }
 
 /** true si la sesión ya se realizó: fue marcada `completada`, o su fecha ya pasó. */
-export function isSesionRealizada(ses: { completada?: boolean; fecha?: string }): boolean {
+export function isSesionRealizada(ses: { completada?: boolean; fecha?: string; suspendida?: boolean; videoUrl?: string; actaTexto?: string }): boolean {
+  if (ses.suspendida && !ses.videoUrl && !ses.actaTexto) return false; // suspendida, y nada muestra que igual se hizo
   return !!ses.completada || isSessionDatePassed(ses.fecha);
 }
 
@@ -109,6 +110,7 @@ interface SesionLike {
   tabla?: string[];
   videoUrl?: string;
   completada?: boolean;
+  suspendida?: boolean;
 }
 
 /**
@@ -162,6 +164,7 @@ export function mergeSesionesDuplicadas<T extends SesionLike>(sesiones: T[]): T[
 
     const [base, ...resto] = [...items].sort((a, b) => riquezaSesion(b) - riquezaSesion(a));
     const merged: T = { ...base };
+    if (merged.suspendida && !items.every((s) => s.suspendida)) merged.suspendida = false; // alguna de ese día sí quedó en pie
     for (const otra of resto) {
       if (!merged.hora && otra.hora) merged.hora = otra.hora;
       if (!merged.lugar && otra.lugar) merged.lugar = otra.lugar;

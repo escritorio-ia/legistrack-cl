@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { CalendarDays, Search, RefreshCw, ChevronDown, ChevronUp, MapPin, Users, ExternalLink, Star, Clock } from "lucide-react";
+import { conSuspension } from "../utils/citaciones";
 import { parseFechaSesion } from "../utils/dateUtils";
 
 export interface CitacionesSemanaWidgetProps {
@@ -24,6 +25,7 @@ interface Cita {
   invitados: string;
   boletines: string[];
   enlace: string;
+  suspendida: boolean;
 }
 
 const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
@@ -41,7 +43,8 @@ function nombreComision(raw: string): string {
   return `Comisión de ${s}`;
 }
 
-function normalizar(c: any): Cita {
+function normalizar(cruda: any): Cita {
+  const c = conSuspension<any>(cruda);
   const esSenado = c.chamber === "SR" || String(c.id || "").startsWith("senado");
   const boletines: string[] = Array.from(new Set([...(c.boletines || []), ...(c.boletinesRelacionados || [])].map((b: string) => String(b).replace(/\./g, ""))));
   const invitados = String(c.invitados || "").trim();
@@ -59,7 +62,8 @@ function normalizar(c: any): Cita {
     boletines,
     enlace: esSenado
       ? "https://www.senado.cl/actividad-legislativa/comisiones/citaciones"
-      : "https://www.camara.cl/legislacion/comisiones/citaciones_todas.aspx"
+      : "https://www.camara.cl/legislacion/comisiones/citaciones_todas.aspx",
+    suspendida: !!c.suspendida
   };
 }
 
@@ -83,6 +87,11 @@ function hace(iso?: string): string {
 
 const BLOQUES = ["Mañana", "Tarde", "Noche"] as const;
 const bloqueDe = (min: number) => (min < 13 * 60 ? "Mañana" : min < 19 * 60 ? "Tarde" : "Noche");
+/** Cantidad de sesiones en pie y, aparte, las suspendidas: "4 · 2 suspendidas". */
+const contar = (items: Cita[]) => {
+  const s = items.filter((c) => c.suspendida).length;
+  return `${items.length - s}${s ? ` · ${s} suspendida${s > 1 ? "s" : ""}` : ""}`;
+};
 const cortoComision = (n: string) => n.replace(/^Comisi[oó]n\s+(Especial\s+)?(de\s+la\s+|de\s+|del\s+|para\s+)?/i, "").replace(/,.*$/, "").replace(/^(CEI \d+).*/, "$1");
 
 export default function CitacionesSemanaWidget({ setView, setSelectedComisionId, setSelectedProyectoId, followedComs = [], followedProys = [], toggleFollowCom }: CitacionesSemanaWidgetProps) {
@@ -166,7 +175,7 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
     if (followedComs.includes(c.comision)) return "Comisión que sigues";
     return "";
   };
-  const destacadas = useMemo(() => alcance !== "proximas" ? [] : filtradas.filter((c) => motivoDestacada(c)).slice(0, 8),
+  const destacadas = useMemo(() => alcance !== "proximas" ? [] : filtradas.filter((c) => !c.suspendida && motivoDestacada(c)).slice(0, 8),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [filtradas, urgencias, followedProys, followedComs, alcance]);
   const ahoraMin = new Date().getHours() * 60 + new Date().getMinutes();
@@ -178,7 +187,7 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
     return orden.find((b) => items.some((c) => bloqueDe(c.minutos) === b)) || cur;
   };
 
-  const cuenta = (cam: "Cámara" | "Senado") => (citas || []).filter(c => c.camara === cam && (alcance === "proximas" ? (!c.fecha || new Date(c.fecha).setHours(0, 0, 0, 0) >= hoy) : (c.fecha && new Date(c.fecha).setHours(0, 0, 0, 0) < hoy))).length;
+  const cuenta = (cam: "Cámara" | "Senado") => (citas || []).filter(c => !c.suspendida && c.camara === cam && (alcance === "proximas" ? (!c.fecha || new Date(c.fecha).setHours(0, 0, 0, 0) >= hoy) : (c.fecha && new Date(c.fecha).setHours(0, 0, 0, 0) < hoy))).length;
 
   const chip = (activo: boolean) => `px-3 py-1.5 rounded-lg text-xs font-bold border cursor-pointer transition ${activo ? "bg-slate-900 text-white border-slate-900" : "bg-white text-slate-600 border-slate-200 hover:border-slate-400"}`;
 
@@ -192,7 +201,7 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
                       <span className="text-[11px] font-mono font-bold text-slate-700 w-[86px] shrink-0 pt-0.5 flex items-center gap-1"><Clock className="w-3 h-3 text-slate-400" />{c.hora || "—"}</span>
                       <span className={`text-[9px] font-black uppercase px-1.5 py-0.5 rounded shrink-0 mt-0.5 ${c.camara === "Senado" ? "bg-blue-100 text-blue-800" : "bg-rose-100 text-rose-800"}`}>{c.camara === "Senado" ? "Senado" : "Cámara"}</span>
                       <span className="flex-1 min-w-0">
-                        <span className="block text-xs font-bold text-slate-900">{c.comision}{(() => { const m = destacada || motivoDestacada(c); return m && /^Urgencia/.test(m) && !destacada ? <span className="ml-1.5 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">{m.replace(/ \(.*$/, "")}</span> : null; })()}</span>
+                        <span className="block text-xs font-bold text-slate-900"><span className={c.suspendida ? "line-through text-slate-500" : ""}>{c.comision}</span>{c.suspendida && <span className="ml-1.5 text-[11px] font-bold text-red-800 bg-red-50 border border-red-200 rounded px-1.5 py-0.5">Suspendida</span>}{(() => { const m = destacada || motivoDestacada(c); return m && /^Urgencia/.test(m) && !destacada ? <span className="ml-1.5 text-[10px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded px-1.5 py-0.5">{m.replace(/ \(.*$/, "")}</span> : null; })()}</span>
                         {destacada && <span className="block text-[10.5px] font-semibold text-amber-800">{destacada}{c.fecha && new Date(c.fecha).setHours(0, 0, 0, 0) !== hoy ? ` · ${etiquetaDia(c.fecha)}` : ""}</span>}
                         <span className="block text-[11px] text-slate-600" style={abierta ? undefined : { display: "-webkit-box", WebkitLineClamp: 1, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{c.materia || "Materia no informada"}</span>
                         {abierta && c.boletines.length > 0 && (
@@ -290,7 +299,7 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
           const actual = bloqueActual(g.items, esHoy);
           return (
           <div key={g.clave}>
-            <p className="text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1.5">{g.etiqueta} <span className="font-semibold text-slate-400">· {g.items.length}</span></p>
+            <p className="text-[11px] font-black uppercase tracking-wider text-slate-500 mb-1.5">{g.etiqueta} <span className="font-semibold text-slate-400">· {contar(g.items)}</span></p>
             <div className="space-y-1.5">
               {BLOQUES.map((bl) => {
                 const items = g.items.filter((c) => bloqueDe(c.minutos) === bl);
@@ -301,7 +310,7 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
                   <div key={bl} className="border border-slate-200 rounded-xl overflow-hidden">
                     <button type="button" onClick={() => setBloquesAbiertos((p) => ({ ...p, [clave]: !abierto }))} aria-expanded={abierto}
                       className="w-full text-left px-3 py-2 flex items-center gap-2 bg-slate-50 hover:bg-slate-100 cursor-pointer">
-                      <span className="text-xs font-black text-slate-800 shrink-0">{bl} · {items.length}</span>
+                      <span className="text-xs font-black text-slate-800 shrink-0">{bl} · {contar(items)}</span>
                       <span className="flex-1 min-w-0 text-[11px] text-slate-500 truncate">{items.map((c) => cortoComision(c.comision)).join(" · ")}</span>
                       <span className="text-[11px] font-bold text-blue-700 shrink-0">{abierto ? "ocultar" : "ver"}</span>
                     </button>
@@ -317,7 +326,7 @@ export default function CitacionesSemanaWidget({ setView, setSelectedComisionId,
 
       {porDia.length > diasVisibles && (
         <button onClick={() => setDiasVisibles(n => n + 1)} className="w-full text-xs font-bold text-blue-700 hover:underline cursor-pointer">
-          Ver {porDia[diasVisibles]?.etiqueta || "más días"} ({porDia[diasVisibles]?.items.length ?? 0} sesiones){porDia.length - diasVisibles > 1 ? ` · quedan ${porDia.length - diasVisibles} días` : ""}
+          Ver {porDia[diasVisibles]?.etiqueta || "más días"} ({porDia[diasVisibles]?.items.filter((c) => !c.suspendida).length ?? 0} sesiones){porDia.length - diasVisibles > 1 ? ` · quedan ${porDia.length - diasVisibles} días` : ""}
         </button>
       )}
     </div>

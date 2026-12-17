@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { citacionesVigentes } from "../utils/citaciones";
 
 export interface ProximaSesionCom { fecha: string; hora: string; hoy: boolean }
 const MES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"];
@@ -23,7 +24,7 @@ export default function ComisionesEncabezado({ total, camara, senado, seguidas, 
     fetch("/api/comisiones/citaciones").then((r) => r.json()).then((d) => {
       const hoy0 = new Date(); hoy0.setHours(0, 0, 0, 0);
       const lista = [
-        ...((d?.camara?.todas || d?.camara?.citaciones || []) as any[]).map((x) => ({ ...x, cam: "CD", nombre: x.comisionNombre || x.comision })),
+        ...citacionesVigentes<any>(d?.camara?.todas || d?.camara?.citaciones).map((x) => ({ ...x, cam: "CD", nombre: x.comisionNombre || x.comision })),
         ...((d?.senado?.citaciones || []) as any[]).map((x) => ({ ...x, cam: "SR", nombre: x.comision || x.comisionNombre })),
       ];
       const mapa: Record<string, ProximaSesionCom> = {};

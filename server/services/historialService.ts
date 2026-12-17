@@ -130,6 +130,7 @@ export async function construirHistorial(boletin: string, opciones: { forzar?: b
   for (const s of registro) {
     if (!s.comisionNombre || !s.fecha) continue;
     const c = obtener(s.comisionNombre, s.camara);
+    if (s.fecha > H && s.fracasada) continue; // suspendida antes de realizarse
     if (s.fecha > H) { c.programadas.push(s.fecha); continue; }
     c.estadistica.sesionesCitadas++;
     if (s.fracasada) { c.estadistica.sesionesSinTratar++; continue; } // no se realizó: no es sesión ni acuerdo

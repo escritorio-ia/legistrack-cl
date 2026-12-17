@@ -4,6 +4,7 @@
  */
 
 import { useState, useEffect, useRef } from "react";
+import { citacionesVigentes } from "../utils/citaciones";
 import { primerBoletin } from "../utils/boletines";
 import { parseFechaSesion } from "../utils/dateUtils";
 import { sintesisDeInforme } from "../utils/sintesisInforme";
@@ -309,7 +310,7 @@ export default function DashboardView({
     const MES = ["ENERO", "FEBRERO", "MARZO", "ABRIL", "MAYO", "JUNIO", "JULIO", "AGOSTO", "SEPTIEMBRE", "OCTUBRE", "NOVIEMBRE", "DICIEMBRE"][d.getMonth()];
     const esHoy = (f: string) => f === `${dd}/${mm}/${d.getFullYear()}` || new RegExp(`\\b0?${d.getDate()} DE ${MES} DE ${d.getFullYear()}`).test(String(f || "").toUpperCase());
     fetch("/api/comisiones/citaciones").then((r) => r.json()).then((c) => {
-      const hoy = [...(c?.camara?.todas || c?.camara?.citaciones || []), ...(c?.senado?.citaciones || [])].filter((x: any) => esHoy(x.fecha));
+      const hoy = [...citacionesVigentes<any>(c?.camara?.todas || c?.camara?.citaciones), ...(c?.senado?.citaciones || [])].filter((x: any) => esHoy(x.fecha));
       setCifrasReal((v) => ({ ...v, sesionesHoy: hoy.length, comisionesHoy: new Set(hoy.map((x: any) => x.comisionNombre || x.comision || x.id)).size }));
     }).catch(() => {});
     fetch("/api/proyectos?activos=30&limit=1").then((r) => r.json()).then((x) => setCifrasReal((v) => ({ ...v, activos: Number(x?.total) || 0 }))).catch(() => {});

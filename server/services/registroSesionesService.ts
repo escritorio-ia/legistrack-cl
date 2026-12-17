@@ -90,7 +90,7 @@ export function aportesCitacionesCamara(citaciones: any[]): AporteSesion[] {
       datos: {
         fechaTexto: c.fecha, hora: c.hora || null, lugar: c.lugar || null, citacionNumero: c.citacionNumero || null, tipo: c.tipo || null,
         materia: c.materia || null, puntos, invitados: c.invitados && !/^no informad/i.test(c.invitados) ? c.invitados : null,
-        url: "https://www.camara.cl/legislacion/comisiones/citaciones.aspx",
+        url: "https://www.camara.cl/legislacion/comisiones/citaciones.aspx", ...(c.suspendida ? { suspendida: true } : {}),
       },
     });
   }
@@ -101,7 +101,7 @@ export function aportesResultadosCamara(resultados: any[]): AporteSesion[] {
   const out: AporteSesion[] = [];
   for (const r of resultados || []) {
     const fecha = fechaISO(r.fecha);
-    if (!fecha || !r.comisionNombre || !r.resultado) continue;
+    if (!fecha || !r.comisionNombre || !r.resultado || r.suspendida) continue;
     const nombre = nombreCamara(r.comisionSlug, r.comisionNombre);
     out.push({
       id: idSesion("Cámara", r.comisionSlug || nombre, fecha, r.hora),
@@ -424,7 +424,7 @@ export interface SesionRegistrada {
   puntos: (PuntoPauta & { aspectos?: string | null; acuerdos?: string | null; invitados?: string | null; asistentes?: string | null })[];
   invitados: string | null;
   resultado: string | null;
-  /** Citada pero no realizada (dato oficial del Senado). */
+  /** Citada pero no realizada: fracasada (Senado) o suspendida (Cámara). */
   fracasada?: boolean;
   enlaces: string[];
   actualizado?: string;
@@ -436,6 +436,8 @@ export function combinarSesion(id: string, f: Record<string, any>): SesionRegist
   const cit = leer("citacion"), his = leer("historia"), det = leer("detalle"), res = leer("resultado");
   const fuentes = [cit && "citación oficial", his && "registro de sesiones del Senado", det && "detalle oficial de la sesión", res && "resultado oficial"].filter(Boolean) as string[];
   const hora = cit?.hora || (his?.inicio ? [his.inicio, his.termino].filter(Boolean).join(" a ") : null) || (det?.inicio ? [det.inicio, det.termino].filter(Boolean).join(" a ") : null);
+  // Suspendida en la citación y sin ninguna fuente que muestre que igual se hizo.
+  const suspendida = !!cit?.suspendida && !res && !det && !his;
   return {
     id, camara: f.camara?.stringValue || "", comisionId: f.comisionId?.stringValue, comisionNombre: f.comisionNombre?.stringValue || "", fecha: f.fecha?.stringValue || "",
     boletines: (f.boletines?.arrayValue?.values || []).map((v: any) => v.stringValue).filter(Boolean),
@@ -443,7 +445,7 @@ export function combinarSesion(id: string, f: Record<string, any>): SesionRegist
     materia: cit?.materia || his?.materia || res?.materia || null,
     // El detalle oficial (con aspectos y acuerdos por punto) manda; si no existe, la pauta de la citación o del registro.
     puntos: det?.puntos?.length ? det.puntos : cit?.puntos?.length ? cit.puntos : his?.puntos || [],
-    invitados: cit?.invitados || null, resultado: res?.resultado || (his?.fracasada ? "Sesión fracasada" : null), fracasada: !!his?.fracasada,
+    invitados: cit?.invitados || null, resultado: res?.resultado || (his?.fracasada ? "Sesión fracasada" : suspendida ? "Sesión suspendida" : null), fracasada: !!his?.fracasada || suspendida,
     enlaces: Array.from(new Set([cit?.url, his?.url, det?.url, res?.url].filter(Boolean))),
     actualizado: f.actualizado?.stringValue,
   };

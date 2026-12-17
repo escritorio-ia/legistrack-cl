@@ -40,7 +40,7 @@ const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 
 export function calcularInformeComision(sesiones: SesionRegistradaUI[], videos: AnalisisVideoUI[], desde: string | null, hoy: Date = new Date()): InformeComision {
   const hoyIso = iso(hoy);
-  const enRango = sesiones.filter((s) => /^\d{4}-\d{2}-\d{2}$/.test(s.fecha) && (!desde || s.fecha >= desde));
+  const enRango = sesiones.filter((s) => !s.fracasada && /^\d{4}-\d{2}-\d{2}$/.test(s.fecha) && (!desde || s.fecha >= desde));
   const realizadas = enRango.filter((s) => s.fecha <= hoyIso).sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.hora).localeCompare(String(b.hora)));
   const programadas = enRango.filter((s) => s.fecha > hoyIso).sort((a, b) => a.fecha.localeCompare(b.fecha));
 

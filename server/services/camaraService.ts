@@ -2,6 +2,7 @@ import {
   DIPUTADOS_COMISIONES_DETALLE, 
   SENADO_COMISIONES_DETALLE
 } from "../../src/data/comisionesData";
+import { conSuspension } from "../../src/utils/citaciones";
 import { resultadoVotacionProyecto } from "../../src/utils/sala";
 import { cache } from "./cacheService";
 
@@ -105,7 +106,7 @@ export function parsearCitacionesCamaraHtml(html: string): { porDia: any[]; porC
 
     while ((trMatch = trRegex.exec(artContent)) !== null) {
       totalCount++;
-      const rawComision = trMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+      const { comisionNombre: rawComision = "", suspendida } = conSuspension<{ comisionNombre: string; suspendida?: boolean }>({ comisionNombre: trMatch[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim() });
       const rawHora = trMatch[2].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       const rawLugar = trMatch[3].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       const rawContent = trMatch[4];
@@ -145,7 +146,8 @@ export function parsearCitacionesCamaraHtml(html: string): { porDia: any[]; porC
         tabla: subRows.length > 0 ? subRows.map((sr, i) => `${i+1}. ${sr.materia.slice(0, 140)}...`) : [materia.slice(0, 140) + "..."],
         boletinesRelacionados: Array.from(new Set(boletines)),
         acuerdosCount: 0,
-        completada: false
+        completada: false,
+        ...(suspendida ? { suspendida: true } : {})
       };
 
       dayCitaciones.push(citObj);
@@ -240,7 +242,7 @@ export async function importarResultadosCamara(html: string, semana: string): Pr
   if (datos.todas.length === 0) throw new Error("El HTML recibido no contiene resultados legibles.");
   const clave = /^\d{4}-\d{1,2}$/.test(semana) ? semana : new Date().toISOString().slice(0, 10);
   const resultados = datos.todas.map((c: any) => ({
-    fecha: c.fecha, comisionNombre: c.comisionNombre, comisionSlug: c.comisionSlug, hora: c.hora, lugar: c.lugar,
+    fecha: c.fecha, comisionNombre: c.comisionNombre, comisionSlug: c.comisionSlug, ...(c.suspendida ? { suspendida: true } : {}), hora: c.hora, lugar: c.lugar,
     materia: c.materia, resultado: c.invitados && !/^No informado/i.test(c.invitados) ? c.invitados : "", boletines: c.boletinesRelacionados || []
   }));
   await guardarDocFirestore(`resultados_${clave}`, { semana: clave, importadoEn: new Date().toISOString(), payload: JSON.stringify({ semana: clave, resultados }) });
@@ -257,9 +259,9 @@ async function citacionesImportadasVigentes(): Promise<{ datos: { porDia: any[];
   const todas: any[] = [];
   const porComision: Record<string, any[]> = {};
   for (const s of semanas) {
-    porDia.push(...s.datos.porDia);
+    porDia.push(...s.datos.porDia.map((d: any) => ({ ...d, citaciones: (d.citaciones || []).map(conSuspension) })));
     for (const c of s.datos.todas) {
-      const cit = { ...c, id: `cit-${s.semana}-${c.id}` };
+      const cit = { ...conSuspension<any>(c), id: `cit-${s.semana}-${c.id}` };
       todas.push(cit);
       if (cit.comisionSlug) (porComision[cit.comisionSlug] ||= []).push(cit);
     }

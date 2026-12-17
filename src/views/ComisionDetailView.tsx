@@ -12,6 +12,7 @@ import { registroDeSesion, type SesionRegistradaUI } from "../utils/metricasBole
 import ResumenSesionCamara from "../components/ResumenSesionCamara";
 import ResumenSesionOficial from "../components/ResumenSesionOficial";
 import { getAnalisisVideoFromFirestore } from "../services/firebaseService";
+import { contarEnTramite, enTramitacion, tramitacionCerrada } from "../utils/tramitacion";
 import { boletinesEnTexto, citaElBoletin, primerBoletin } from "../utils/boletines";
 import { useState, useEffect, useRef } from "react";
 import { motion } from "motion/react";
@@ -1110,7 +1111,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
     return () => { vigente = false; };
   }, [comisionId]);
   const [projectSearch, setProjectSearch] = useState("");
-  const [projectStatusFilter, setProjectStatusFilter] = useState<string>("todos");
+  const [projectStatusFilter, setProjectStatusFilter] = useState<string>("tramite");
   const [sessionSearch, setSessionSearch] = useState("");
 
   const handleBentoClick = (tab: "resumen" | "proyectos" | "sesiones" | "integrantes" | "audiencias") => {
@@ -1621,6 +1622,13 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
       });
   }, [comisionId]);
 
+  // La lista oficial incluye todo lo que pasó por la comisión (publicados, archivados…): se separa lo que sigue en trámite.
+  // Las otras fuentes no traen un estado confiable, así que ahí se muestran todos como «tratados».
+  const listaOficial = comision?.proyectosFuente === "vivo";
+  const pasaEstado = (p: { estado?: string }, filtro: string) =>
+    filtro === "todos" || (filtro === "cerrados" ? tramitacionCerrada(p) : !listaOficial || enTramitacion(p));
+  const cuentaProyectos = listaOficial ? contarEnTramite(comision?.proyectos) : comision?.proyectos?.length ?? 0;
+  const etiquetaProyectos = listaOficial ? "En trámite" : "Tratados";
   const isSenado = comisionId.startsWith("senado") || (comision?.periodo ? comision.periodo.toLowerCase().includes("senado") : false);
 
   // Un solo punto de entrada por sesión: video oficial, análisis, transcripción e informe. Si la sesión aún
@@ -2161,7 +2169,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
             <div className="relative z-10 grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3 mt-5 pt-5 border-t border-slate-800/80">
               {[
                 { t: "Próxima sesión", v: comision.proximaSesion ? (String(comision.proximaSesion.fecha).match(/\d{1,2}\s+de\s+[a-záéíóú]+/i)?.[0] || comision.proximaSesion.fecha) : datosVivos ? "Sin citación" : "…", d: comision.proximaSesion?.hora || (datosVivos ? "no hay citación publicada" : "cargando"), c: "text-white", tab: "" },
-                { t: "Proyectos en trámite", v: datosVivos ? (comision.proyectos?.length ?? 0) : "…", d: comision.proyectosFuente === "vivo" ? "lista oficial de tramitación" : comision.proyectosFuente === "registro" ? "según el registro de sesiones" : "sin lista oficial", c: "text-blue-400", tab: "proyectos" },
+                { t: comision.proyectosFuente === "registro" ? "Proyectos tratados" : "Proyectos en trámite", v: datosVivos ? cuentaProyectos : "…", d: comision.proyectosFuente === "vivo" ? `de ${(comision.proyectos?.length ?? 0).toLocaleString("es-CL")} en la lista oficial` : comision.proyectosFuente === "registro" ? "según el registro de sesiones" : "sin lista oficial", c: "text-blue-400", tab: "proyectos" },
                 { t: "Sesiones registradas", v: datosVivos ? (comision.sesiones || []).filter(isSesionRealizada).length : "…", d: "realizadas en el período", c: "text-emerald-400", tab: "sesiones" },
                 { t: "Integrantes", v: comision.integrantes?.length ?? "…", d: "titulares de la comisión", c: "text-amber-400", tab: "integrantes" },
               ].map((x) => (
@@ -2178,7 +2186,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
           <div className="border-b border-slate-200 flex flex-wrap gap-1 text-sm font-semibold">
             {([
               ["resumen", "Resumen", null],
-              ["proyectos", "Proyectos", datosVivos ? comision.proyectos?.length || 0 : null],
+              ["proyectos", "Proyectos", datosVivos ? cuentaProyectos : null],
               ["sesiones", "Sesiones", datosVivos ? (comision.sesiones || []).filter(isSesionRealizada).length : null],
               ["integrantes", "Integrantes", comision.integrantes?.length ?? null],
               ["transcripciones", "Transcripciones", null],
@@ -2265,7 +2273,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                     <section className="bg-white rounded-2xl border border-slate-200 shadow-sm p-5">
                       <div className="flex items-center justify-between mb-2">
                         <h3 className="text-sm font-bold text-slate-900">Proyectos en tabla y recientes</h3>
-                        <button onClick={() => setActiveTab("proyectos")} className="text-xs font-bold text-blue-700 hover:underline cursor-pointer">Ver los {comision.proyectos?.length || 0} ›</button>
+                        <button onClick={() => setActiveTab("proyectos")} className="text-xs font-bold text-blue-700 hover:underline cursor-pointer">Ver los {cuentaProyectos} ›</button>
                       </div>
                       {lista.length === 0 ? <p className="text-[13px] text-slate-500">{datosVivos ? "Sin proyectos informados." : "Cargando…"}</p> : (
                         <ul className="divide-y divide-slate-100">{lista.map((p: any) => (
@@ -2361,7 +2369,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                 </div>
 
                 <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto">
-                  {["todos", "En discusión", "En sala", "Primer Trámite"].map((st) => (
+                  {["tramite", "cerrados", "todos"].map((st) => (
                     <button
                       key={st}
                       onClick={() => setProjectStatusFilter(st)}
@@ -2371,7 +2379,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                           : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                       }`}
                     >
-                      {st === "todos" ? `Todos (${comision.proyectos?.length || 0})` : st}
+                      {`${st === "tramite" ? etiquetaProyectos : st === "cerrados" ? "Terminados" : "Todos"} (${(comision.proyectos || []).filter((p) => pasaEstado(p, st)).length})`}
                     </button>
                   ))}
                 </div>
@@ -2395,9 +2403,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                       const list = (comision.proyectos || []).filter(p => {
                         const q = projectSearch.toLowerCase();
                         const matchQ = !projectSearch || p.id.toLowerCase().includes(q) || p.titulo.toLowerCase().includes(q);
-                        const matchSt = projectStatusFilter === "todos" || 
-                          (projectStatusFilter === "Primer Trámite" ? (p.etapa && p.etapa.includes("Primer")) : p.estado === projectStatusFilter);
-                        return matchQ && matchSt;
+                        return matchQ && pasaEstado(p, projectStatusFilter);
                       })
                       // Primero los tratados en sesión más recientemente (registro oficial); luego el resto.
                       .slice().sort((a: any, b: any) => String(b.ultimaSesion || "").localeCompare(String(a.ultimaSesion || "")));
@@ -2407,6 +2413,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                           <tr>
                             <td colSpan={6} className="py-12 text-center text-slate-400 font-medium italic">
                               No se encontraron proyectos que coincidan con la búsqueda o filtro aplicado.
+                              {projectStatusFilter !== "todos" && <button type="button" onClick={() => setProjectStatusFilter("todos")} className="ml-1.5 not-italic font-bold text-blue-700 underline cursor-pointer">Buscar en todos</button>}
                             </td>
                           </tr>
                         );
@@ -2435,7 +2442,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                             </td>
                             <td className="py-3.5 px-3 text-center whitespace-nowrap">
                               <span className={`px-2.5 py-0.5 border text-[9px] font-bold rounded-full uppercase ${
-                                p.estado === "En discusión" || p.estado === "En sala"
+                                enTramitacion(p)
                                   ? "bg-emerald-50 text-emerald-700 border-emerald-200"
                                   : "bg-blue-50 text-blue-700 border-blue-200"
                               }`}>

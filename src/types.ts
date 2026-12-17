@@ -109,6 +109,8 @@ export interface Integrante {
 }
 
 export interface SesionItem {
+  /** La citación fue suspendida: no es próxima sesión ni sesión realizada. */
+  suspendida?: boolean;
   id: string;
   fecha: string;
   fechaISO?: string;
