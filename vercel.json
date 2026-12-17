@@ -1,5 +1,5 @@
 {
-  "buildCommand": "vite build",
+  "buildCommand": "vite build && npm run bundle:api",
   "outputDirectory": "dist",
   "framework": "vite",
   "regions": [
