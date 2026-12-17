@@ -8298,24 +8298,37 @@ function parseFechaFlexible(s) {
   if (m) return crearFecha(+m[1], +m[2], +m[3]);
   return null;
 }
-var crearFecha;
+var crearFecha, limpiarEtapa;
 var init_tramitacion = __esm({
   "src/utils/tramitacion.ts"() {
     crearFecha = (y, mo, d) => {
       const dt = new Date(y, mo - 1, d);
       return dt.getFullYear() === y && dt.getMonth() === mo - 1 && dt.getDate() === d ? dt : null;
     };
+    limpiarEtapa = (etapa) => String(etapa || "").replace(/\s*\/\s*$/, "").trim();
   }
 });
 
 // src/utils/boletines.ts
 function normalizarBoletin(b) {
+  if (/^\s*S[\s.°º-]*\d/.test(String(b || ""))) return "";
   const m = String(b || "").replace(/\./g, "").match(/(\d{3,6})(?:-(\d{1,2}))?/);
   return m ? m[2] ? `${m[1]}-${m[2].padStart(2, "0")}` : m[1] : "";
 }
+function numerosEnTexto(texto) {
+  const t = String(texto || "");
+  const proyectos = [], asuntosS = [];
+  for (const m of t.matchAll(/\b\d{1,2}\.?\d{3}-\d{1,2}\b/g)) {
+    const esS = /^\d\.?\d{3}-/.test(m[0]) && /(^|[^\p{L}])S[\s.°º-]*$/u.test(t.slice(Math.max(0, m.index - 12), m.index));
+    (esS ? asuntosS : proyectos).push(m[0]);
+  }
+  return { proyectos, asuntosS };
+}
 function boletinesEnTexto(texto) {
-  const hallados = String(texto || "").match(/\b\d{1,2}\.?\d{3}-\d{1,2}\b/g) || [];
-  return Array.from(new Set(hallados.map(normalizarBoletin).filter(Boolean)));
+  return Array.from(new Set(numerosEnTexto(texto).proyectos.map(normalizarBoletin).filter(Boolean)));
+}
+function asuntosSEnTexto(texto) {
+  return Array.from(new Set(numerosEnTexto(texto).asuntosS.map(normalizarBoletin).filter(Boolean)));
 }
 function tiempoDeSesion(fecha) {
   const d = parseFechaFlexible(fecha);
@@ -9956,6 +9969,22 @@ var init_proyectosResolver = __esm({
   }
 });
 
+// src/utils/votacionSenado.ts
+function datosVotacionSenado(leer) {
+  const texto = (leer("TEMA") || leer("MATERIA")).replace(/\s+/g, " ").trim();
+  const FINAL = /\b(aprobad|rechazad)[oa]s?[\s.]*$/i;
+  const final = (texto.match(FINAL) || [])[1]?.toLowerCase();
+  const materia = texto.replace(FINAL, "").trim();
+  return {
+    materia: materia || "Materia no informada",
+    resultado: final ? final === "aprobad" ? "Aprobado" : "Rechazado" : leer("RESULTADO").trim() || "Resultado no informado"
+  };
+}
+var init_votacionSenado = __esm({
+  "src/utils/votacionSenado.ts"() {
+  }
+});
+
 // src/utils/comisionesNombre.ts
 function limpiarNombreComision(raw) {
   let s = String(raw || "").replace(/\s+/g, " ").trim();
@@ -10317,8 +10346,8 @@ function proyectoDesdeXmlSenado(xml, digits) {
   if (uLower.includes("inmediata")) urgencia = "Discusi\xF3n Inmediata";
   else if (uLower.includes("suma")) urgencia = "Suma";
   else if (uLower.includes("simple")) urgencia = "Simple";
-  const etapa = extractTag(descBlock, "etapa") || "No informada";
-  const subetapa = extractTag(descBlock, "subetapa") || "";
+  const etapa = limpiarEtapa(extractTag(descBlock, "etapa")) || "No informada";
+  const subetapa = limpiarEtapa(extractTag(descBlock, "subetapa"));
   const estado = extractTag(descBlock, "estado") || "No informado";
   const linkMocion = urlOficialSenado(extractTagUrl(descBlock, "link_mensaje_mocion")) || `https://tramitacion.senado.cl/wspublico/tramitacion.php?boletin=${digits}`;
   const autoresBlock = extractTag(xml, "autores");
@@ -10417,13 +10446,12 @@ function proyectoDesdeXmlSenado(xml, digits) {
   if (votacionesBlock) {
     const vots = extractAll(votacionesBlock, "votacion");
     vots.forEach((v, idx) => {
-      const fecha = extractTag(v, "FECHA");
-      const materiaVot = extractTag(v, "MATERIA") || "Materia no informada";
+      const fecha = parseFechaChilena(extractTag(v, "FECHA"));
+      const { materia: materiaVot, resultado } = datosVotacionSenado((e) => extractTag(v, e));
       const si = parseInt(extractTag(v, "SI")) || 0;
       const no = parseInt(extractTag(v, "NO")) || 0;
       const abst = parseInt(extractTag(v, "ABSTENCION")) || 0;
       const conteoInformado = ["SI", "NO", "ABSTENCION"].some((t) => extractTag(v, t).trim() !== "");
-      const resultado = extractTag(v, "ETAPADESCRIPCION") || "Resultado no informado";
       votaciones.push({
         id: `v-${digits}-${idx}`,
         fecha,
@@ -10756,9 +10784,10 @@ function parsearCitacionesSenado(raw) {
   for (const day of raw.data || []) {
     const dayCitaciones = [];
     for (const c of day.CITACIONES || []) {
-      const boletinesPoints = c.PUNTOS_PROPUESTOS?.map((p) => p.NUMERO_BOLETIN).filter(Boolean) || [];
       const materiaText = c.MATERIA || "";
-      const materiaMatches = [...materiaText.matchAll(/(?:bol(?:et[ií]n)?\.?\s*n[°º\s]*|bolet[ií]n\s+)?([0-9]{1,2}\.?[0-9]{3}-[0-9]{2})/gi)].map((m) => m[1].replace(/\./g, "").trim()).filter((b) => /^\d{3,6}-\d{2}$/.test(b));
+      const materiaMatches = boletinesEnTexto(materiaText);
+      const asuntosS = asuntosSEnTexto(materiaText);
+      const boletinesPoints = (c.PUNTOS_PROPUESTOS || []).map((p) => normalizarBoletin(String(p.NUMERO_BOLETIN || ""))).filter((b) => b && !asuntosS.includes(b));
       const allBoletines = [.../* @__PURE__ */ new Set([...boletinesPoints, ...materiaMatches])];
       const comId = String(c.ID_COMISION);
       const nomRaw = String(c.COMINOMBRE || "").trim();
@@ -11176,7 +11205,7 @@ function parsearDetalleSesionSenado(d, url) {
   };
 }
 async function importarDetallesSesionesSenado(items) {
-  let n = 0;
+  const guardadas = [];
   for (const it of items || []) {
     const d = Array.isArray(it?.raw?.data) ? it.raw.data[0] : it?.raw;
     if (!d || !/^\d+$/.test(String(it.idSesion)) || !/^\d+$/.test(String(it.idComision))) continue;
@@ -11188,12 +11217,12 @@ async function importarDetallesSesionesSenado(items) {
       signal: AbortSignal.timeout(1e4)
     });
     if (r.ok) {
-      n++;
+      guardadas.push(String(it.idSesion));
       cache.set(`detalle_sesion_senado_${it.idComision}_${it.idSesion}`, det, 7 * 24 * 60 * 60 * 1e3);
       await registrarPresentaciones(String(it.idComision), String(it.idSesion), det).catch(() => void 0);
     }
   }
-  return n;
+  return guardadas;
 }
 async function detalleSesionSenado(idComision, idSesion2) {
   if (!/^\d+$/.test(idComision) || !/^\d+$/.test(idSesion2)) return { disponible: false, motivo: "Identificadores no v\xE1lidos." };
@@ -11300,6 +11329,9 @@ var init_senadoService = __esm({
     init_cacheService();
     init_aiService();
     init_proyectosResolver();
+    init_votacionSenado();
+    init_tramitacion();
+    init_boletines();
     init_comisionesNombre();
     estadoCitacionesSenado = {
       fuente: "sin datos",
@@ -11468,7 +11500,7 @@ function aporteDetalleSenado(idComision, h, det) {
   const puntos = (det.puntos || []).map((p, i) => ({
     numero: Number(p.numero) || i + 1,
     texto: String(p.tema || "").trim(),
-    boletines: Array.from(new Set([normalizarBoletin(p.boletin || ""), ...boletinesEnTexto(p.tema || "")].filter(Boolean))),
+    boletines: Array.from(new Set([normalizarBoletin(p.boletin || ""), ...boletinesEnTexto(p.tema || "")].filter((b) => b && !asuntosSEnTexto(p.tema || "").includes(b)))),
     aspectos: p.aspectos || null,
     acuerdos: p.acuerdos && !/^pendiente\.?$/i.test(String(p.acuerdos).trim()) ? p.acuerdos : null,
     invitados: p.invitados || null,
@@ -11502,7 +11534,7 @@ function unirSesionesLeidas(lista3) {
   for (const x of lista3) if (x.fuentes.includes("citaci\xF3n oficial")) conCitacion.set(clave2(x), [...conCitacion.get(clave2(x)) || [], x]);
   const out = [];
   for (const x of lista3) {
-    const soloResultado = x.resultado && !x.fuentes.includes("citaci\xF3n oficial") && x.fuentes.length === 1;
+    const soloResultado = x.resultado && x.fuentes.length === 1 && x.fuentes[0] === "resultado oficial";
     const destino = soloResultado ? conCitacion.get(clave2(x)) : void 0;
     if (destino && destino.length === 1) {
       const d = destino[0];
@@ -11790,11 +11822,12 @@ function elegirSesion(sesiones, comision, p) {
     const n = nombreComisionNorm(s.comisionNombre);
     return n && (n.includes(objetivo) || objetivo.includes(n));
   });
-  const hh = String(p.hora || "").match(/(\d{1,2}):(\d{2})/);
-  if (hh && c.length > 1) {
-    const h = `${hh[1].padStart(2, "0")}:${hh[2]}`;
-    c = c.filter((s) => String(s.hora || "").includes(h));
-  }
+  const inicio = (t) => {
+    const m = String(t || "").match(/(\d{1,2}):(\d{2})/);
+    return m ? `${m[1].padStart(2, "0")}:${m[2]}` : "";
+  };
+  const h = inicio(p.hora);
+  if (h && c.length > 1) c = c.filter((s) => inicio(s.hora) === h);
   return c.length === 1 ? c[0] : null;
 }
 async function sesionRegistradaPorFecha(comision, fechaTexto, hora, camara) {
@@ -12122,6 +12155,122 @@ var init_informeSesion = __esm({
     CAT_VALIDAS = new Set(Object.keys(CATEGORIAS));
     norm3 = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
     TOLERANCIA = 90;
+  }
+});
+
+// src/utils/sala.ts
+function fechaLargaAISO(texto) {
+  const m = String(texto || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").match(/(\d{1,2})\s+de\s+([a-z]+)\s+de\s+(\d{4})/);
+  return m && MESES4[m[2]] ? `${m[3]}-${dos(MESES4[m[2]])}-${dos(m[1])}` : "";
+}
+function boletinDeDescripcion(texto) {
+  const m = String(texto || "").match(/bol(?:et[ií]n|\.)?\s*(?:n[°º.]*\s*)?(\d{1,2}\.?\d{3}-\d{1,2})/i);
+  return m ? normalizarBoletin(m[1]) : "";
+}
+function resultadoVotacionProyecto(rotulo, _si, no) {
+  if (!/^\s*un[aá]nime/i.test(rotulo || "")) return rotulo || "Resultado no informado";
+  return no > 0 ? "Rechazado" : "Resultado no informado";
+}
+function parsearTablaSenado(raw) {
+  const data = Array.isArray(raw?.data) ? raw.data : [];
+  return data.map((s) => {
+    const puntos = (Array.isArray(s.TABLA) ? s.TABLA : []).map((p, i) => ({
+      posicion: Number(p.POSICION) || i + 1,
+      boletin: normalizarBoletin(limpio(p.BOLETIN)).includes("-") ? normalizarBoletin(limpio(p.BOLETIN)) : boletinDeDescripcion(p.MATERIA),
+      materia: limpio(p.MATERIA),
+      parte: limpio(p.PARTE_SESION),
+      quorum: limpio(p.ENCABEZADO || p.QUORUM),
+      enlace: /^https:\/\/tramitacion\.senado\.cl\//.test(String(p.LINK_PROYECTO || "")) ? String(p.LINK_PROYECTO) : ""
+    })).sort((a, b) => a.posicion - b.posicion);
+    return {
+      id: `sr-${limpio(s.ID_SESION)}`,
+      camara: "Senado",
+      numero: limpio(s.NUMERO_SESION),
+      fecha: fechaLargaAISO(s.FECHA),
+      horaInicio: hhmm(s.HORA_INICIO),
+      horaTermino: hhmm(s.HORA_TERMINO),
+      tipo: limpio(s.TIPO_SESION),
+      estado: "",
+      puntos,
+      votaciones: [],
+      boletines: unicos(puntos.map((p) => p.boletin))
+    };
+  }).filter((s) => s.id !== "sr-" && s.fecha);
+}
+function xmlTag(xml, tag) {
+  const m = xml.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "i"));
+  return m ? m[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : "";
+}
+function xmlBloques(xml, tag) {
+  return xml.match(new RegExp(`<${tag}(?:\\s[^>]*)?>[\\s\\S]*?</${tag}>`, "gi")) || [];
+}
+function parsearSesionesCamara(xml) {
+  return xmlBloques(xml, "Sesion").map((b) => {
+    const ini = xmlTag(b, "FechaInicio"), fin = xmlTag(b, "FechaTermino");
+    return {
+      id: `cd-${xmlTag(b, "Id")}`,
+      camara: "C\xE1mara",
+      numero: xmlTag(b, "Numero"),
+      fecha: ini.slice(0, 10),
+      horaInicio: hhmm(ini.slice(11)),
+      horaTermino: hhmm(fin.slice(11)),
+      tipo: xmlTag(b, "Tipo"),
+      estado: xmlTag(b, "Estado"),
+      puntos: [],
+      votaciones: [],
+      boletines: [],
+      _ini: ini,
+      _fin: fin
+    };
+  }).filter((s) => s.id !== "cd-" && /^\d{4}-\d{2}-\d{2}$/.test(s.fecha));
+}
+function parsearVotacionesCamara(xml) {
+  return xmlBloques(xml, "Votacion").map((b) => {
+    const descripcion = xmlTag(b, "Descripcion");
+    return {
+      id: xmlTag(b, "Id"),
+      fecha: xmlTag(b, "Fecha"),
+      descripcion,
+      boletin: boletinDeDescripcion(descripcion),
+      si: parseInt(xmlTag(b, "TotalSi")) || 0,
+      no: parseInt(xmlTag(b, "TotalNo")) || 0,
+      abstencion: parseInt(xmlTag(b, "TotalAbstencion")) || 0,
+      quorum: xmlTag(b, "Quorum"),
+      resultado: xmlTag(b, "Resultado"),
+      tipo: xmlTag(b, "Tipo")
+    };
+  }).filter((v) => v.id && v.fecha);
+}
+function contarAsistencia(xml) {
+  const filas = xmlBloques(xml, "Asistencia");
+  if (filas.length === 0) return void 0;
+  return { asisten: filas.filter((f) => /<TipoAsistencia[^>]*Valor="1"/i.test(f)).length, total: filas.length };
+}
+function asignarVotaciones(sesiones, votaciones) {
+  const t = (s) => new Date(s.length <= 10 ? `${s}T00:00:00` : s).getTime();
+  return sesiones.map((s) => {
+    const ini = t(s._ini || s.fecha) - 36e5;
+    const fin = t(s._fin || s._ini || s.fecha) + 3 * 36e5;
+    const propias = votaciones.filter((v) => {
+      const x = t(v.fecha);
+      return x >= ini && x <= fin;
+    }).sort((a, b) => a.fecha.localeCompare(b.fecha));
+    const { _ini, _fin, ...resto } = s;
+    return { ...resto, votaciones: propias, boletines: unicos([...s.boletines, ...propias.map((v) => v.boletin)]) };
+  });
+}
+var MESES4, dos, hhmm, limpio, unicos;
+var init_sala = __esm({
+  "src/utils/sala.ts"() {
+    init_boletines();
+    MESES4 = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12 };
+    dos = (n) => String(n).padStart(2, "0");
+    hhmm = (s) => {
+      const m = String(s || "").match(/(\d{1,2}):(\d{2})/);
+      return m ? `${dos(m[1])}:${m[2]}` : "";
+    };
+    limpio = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
+    unicos = (xs) => Array.from(new Set(xs.filter(Boolean)));
   }
 });
 
@@ -12467,11 +12616,11 @@ async function getTodasComisiones() {
   for (const c of camaraLive) byId.set(c.id, c);
   return Array.from(byId.values());
 }
-function xmlTag(xml, tag) {
+function xmlTag2(xml, tag) {
   const m = xml.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "i"));
   return m ? m[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : "";
 }
-function xmlBloques(xml, tag) {
+function xmlBloques2(xml, tag) {
   return xml.match(new RegExp(`<${tag}(?:\\s[^>]*)?>[\\s\\S]*?</${tag}>`, "gi")) || [];
 }
 async function opendataGet(path2) {
@@ -12493,22 +12642,22 @@ async function fetchCamaraProyectoOficial(boletinRaw) {
         opendataGet(`WSLegislativo.asmx/retornarProyectoLey?prmNumeroBoletin=${boletin}`),
         opendataGet(`WSLegislativo.asmx/retornarVotacionesXProyectoLey?prmNumeroBoletin=${boletin}`).catch(() => "")
       ]);
-      const vacio3 = /xsi:nil="true"\s*\/?>\s*$/.test(xmlProy.trim()) || !xmlTag(xmlProy, "NumeroBoletin");
+      const vacio3 = /xsi:nil="true"\s*\/?>\s*$/.test(xmlProy.trim()) || !xmlTag2(xmlProy, "NumeroBoletin");
       const proyecto = vacio3 ? void 0 : {
-        id: xmlTag(xmlProy, "Id"),
-        boletin: xmlTag(xmlProy, "NumeroBoletin"),
-        nombre: xmlTag(xmlProy, "Nombre"),
-        fechaIngreso: xmlTag(xmlProy, "FechaIngreso").slice(0, 10),
-        iniciativa: xmlTag(xmlProy, "TipoIniciativa"),
-        camaraOrigen: xmlTag(xmlProy, "CamaraOrigen"),
-        ministerios: xmlBloques(xmlProy, "Ministerio").map((b) => xmlTag(b, "Nombre")).filter(Boolean),
-        autores: xmlBloques(xmlProy, "ParlamentarioAutor").map((b) => {
+        id: xmlTag2(xmlProy, "Id"),
+        boletin: xmlTag2(xmlProy, "NumeroBoletin"),
+        nombre: xmlTag2(xmlProy, "Nombre"),
+        fechaIngreso: xmlTag2(xmlProy, "FechaIngreso").slice(0, 10),
+        iniciativa: xmlTag2(xmlProy, "TipoIniciativa"),
+        camaraOrigen: xmlTag2(xmlProy, "CamaraOrigen"),
+        ministerios: xmlBloques2(xmlProy, "Ministerio").map((b) => xmlTag2(b, "Nombre")).filter(Boolean),
+        autores: xmlBloques2(xmlProy, "ParlamentarioAutor").map((b) => {
           const esSenador = /<Senador/i.test(b);
-          const nombre = [xmlTag(b, "Nombre"), xmlTag(b, "ApellidoPaterno"), xmlTag(b, "ApellidoMaterno")].filter(Boolean).join(" ");
+          const nombre = [xmlTag2(b, "Nombre"), xmlTag2(b, "ApellidoPaterno"), xmlTag2(b, "ApellidoMaterno")].filter(Boolean).join(" ");
           return nombre ? `${nombre}${esSenador ? " (senador/a)" : " (diputado/a)"}` : "";
         }).filter(Boolean)
       };
-      let bloquesVot = xmlBloques(xmlVot, "VotacionProyectoLey");
+      let bloquesVot = xmlBloques2(xmlVot, "VotacionProyectoLey");
       if (bloquesVot.length === 0) {
         const anioActual = (/* @__PURE__ */ new Date()).getFullYear();
         const digitos = m[1];
@@ -12519,8 +12668,8 @@ async function fetchCamaraProyectoOficial(boletinRaw) {
               30 * 60 * 1e3,
               () => opendataGet(`WSLegislativo.asmx/retornarVotacionesXAnno?prmAnno=${anio}`)
             );
-            bloquesVot.push(...xmlBloques(xmlAnio, "Votacion").filter((b) => {
-              const d = xmlTag(b, "Descripcion").replace(/\./g, "");
+            bloquesVot.push(...xmlBloques2(xmlAnio, "Votacion").filter((b) => {
+              const d = xmlTag2(b, "Descripcion").replace(/\./g, "");
               return new RegExp(`\\b${digitos}-\\d{1,2}\\b`).test(d);
             }));
           } catch {
@@ -12528,17 +12677,17 @@ async function fetchCamaraProyectoOficial(boletinRaw) {
         }
       }
       const votaciones = bloquesVot.map((b) => ({
-        id: xmlTag(b, "Id"),
-        fecha: xmlTag(b, "Fecha"),
-        descripcion: xmlTag(b, "Articulo") || xmlTag(b, "Descripcion") || "Votaci\xF3n",
-        si: parseInt(xmlTag(b, "TotalSi")) || 0,
-        no: parseInt(xmlTag(b, "TotalNo")) || 0,
-        abstencion: parseInt(xmlTag(b, "TotalAbstencion")) || 0,
-        dispensado: parseInt(xmlTag(b, "TotalDispensado")) || 0,
-        quorum: xmlTag(b, "Quorum"),
-        resultado: xmlTag(b, "Resultado") || "Resultado no informado",
-        tipo: xmlTag(b, "TipoVotacionProyectoLey") || xmlTag(b, "Tipo"),
-        tramite: [xmlTag(b, "TramiteConstitucional"), xmlTag(b, "TramiteReglamentario")].filter(Boolean).join(" \xB7 ")
+        id: xmlTag2(b, "Id"),
+        fecha: xmlTag2(b, "Fecha"),
+        descripcion: xmlTag2(b, "Articulo") || xmlTag2(b, "Descripcion") || "Votaci\xF3n",
+        si: parseInt(xmlTag2(b, "TotalSi")) || 0,
+        no: parseInt(xmlTag2(b, "TotalNo")) || 0,
+        abstencion: parseInt(xmlTag2(b, "TotalAbstencion")) || 0,
+        dispensado: parseInt(xmlTag2(b, "TotalDispensado")) || 0,
+        quorum: xmlTag2(b, "Quorum"),
+        resultado: resultadoVotacionProyecto(xmlTag2(b, "Resultado"), parseInt(xmlTag2(b, "TotalSi")) || 0, parseInt(xmlTag2(b, "TotalNo")) || 0),
+        tipo: xmlTag2(b, "TipoVotacionProyectoLey") || xmlTag2(b, "Tipo"),
+        tramite: [xmlTag2(b, "TramiteConstitucional"), xmlTag2(b, "TramiteReglamentario")].filter(Boolean).join(" \xB7 ")
       })).filter((v) => v.id);
       votaciones.sort((a, b) => b.fecha.localeCompare(a.fecha));
       if (!proyecto && votaciones.length === 0) {
@@ -12556,10 +12705,10 @@ async function fetchCamaraVotacionDetalle(votacionId) {
   return cache.wrap(`camara_opendata_votacion_${id}`, 6 * 60 * 60 * 1e3, async () => {
     try {
       const xml = await opendataGet(`WSLegislativo.asmx/retornarVotacionDetalle?prmVotacionId=${id}`);
-      const votos = xmlBloques(xml, "Voto").map((b) => {
-        const dip = xmlBloques(b, "Diputado")[0] || b;
-        const nombre = [xmlTag(dip, "Nombre"), xmlTag(dip, "ApellidoPaterno"), xmlTag(dip, "ApellidoMaterno")].filter(Boolean).join(" ");
-        return { nombre, opcion: xmlTag(b, "OpcionVoto") || xmlTag(b, "Opcion") || "No informado" };
+      const votos = xmlBloques2(xml, "Voto").map((b) => {
+        const dip = xmlBloques2(b, "Diputado")[0] || b;
+        const nombre = [xmlTag2(dip, "Nombre"), xmlTag2(dip, "ApellidoPaterno"), xmlTag2(dip, "ApellidoMaterno")].filter(Boolean).join(" ");
+        return { nombre, opcion: xmlTag2(b, "OpcionVoto") || xmlTag2(b, "Opcion") || "No informado" };
       }).filter((v) => v.nombre);
       if (votos.length === 0) return { disponible: false, motivo: "La API no trae el detalle nominal de esta votaci\xF3n", votos: [] };
       votos.sort((a, b) => a.opcion.localeCompare(b.opcion) || a.nombre.localeCompare(b.nombre));
@@ -12573,6 +12722,7 @@ var SENADO_COMISIONES_REALES, DIPUTADOS_COMISIONES_REALES, estadoCitacionesCamar
 var init_camaraService = __esm({
   "server/services/camaraService.ts"() {
     init_comisionesData();
+    init_sala();
     init_cacheService();
     SENADO_COMISIONES_REALES = SENADO_COMISIONES_DETALLE.map((c) => ({
       id: `${c.prefix}${c.id}`,
@@ -12645,7 +12795,7 @@ __export(actasCamaraService_exports, {
 function fechaActaISO(t) {
   const s = String(t || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
   let m = s.match(/(\d{1,2})\s+([a-z]{3})[a-z.]*\s+(\d{4})/);
-  if (m && MESES4[m[2]]) return `${m[3]}-${String(MESES4[m[2]]).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  if (m && MESES5[m[2]]) return `${m[3]}-${String(MESES5[m[2]]).padStart(2, "0")}-${m[1].padStart(2, "0")}`;
   m = s.match(/(\d{1,2})[/-](\d{1,2})[/-](\d{4})/);
   return m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : "";
 }
@@ -12907,7 +13057,7 @@ async function documentosCamaraDeComision(comisionId) {
   const filas = await consultar({ from: [{ collectionId: "documentos_camara" }], where: { fieldFilter: { field: { fieldPath: "comisionId" }, op: "EQUAL", value: { stringValue: comisionId } } }, select: { fields: ["docId", "fecha", "sesion", "tipo", "boletin", "titulo", "url"].map((f) => ({ fieldPath: f })) } }).catch(() => []);
   return filas.map((f) => camposAObjeto(f.datos)).sort((a, b) => String(b.fecha).localeCompare(String(a.fecha)));
 }
-var MESES4, OPENDATA_SESIONES, etiqueta, nombrePropio;
+var MESES5, OPENDATA_SESIONES, etiqueta, nombrePropio;
 var init_actasCamaraService = __esm({
   "server/services/actasCamaraService.ts"() {
     init_comisionesData();
@@ -12916,7 +13066,7 @@ var init_actasCamaraService = __esm({
     init_camaraService();
     init_conservarDatos();
     init_registroSesionesService();
-    MESES4 = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12 };
+    MESES5 = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12 };
     OPENDATA_SESIONES = "https://opendata.camara.cl/camaradiputados/WServices/WSComision.asmx/retornarSesionesXComisionYAnno";
     etiqueta = (x, t) => (x.match(new RegExp(`<${t}(?:\\s[^>]*)?>([^<]*)</${t}>`)) || [])[1]?.trim() || "";
     nombrePropio = (s) => s.toLowerCase().replace(/(^|[\s-])(\p{L})/gu, (_m, a, b) => a + b.toUpperCase());
@@ -14363,115 +14513,7 @@ init_registroSesionesService();
 init_cacheService();
 init_conservarDatos();
 init_boletines();
-
-// src/utils/sala.ts
-init_boletines();
-var MESES5 = { enero: 1, febrero: 2, marzo: 3, abril: 4, mayo: 5, junio: 6, julio: 7, agosto: 8, septiembre: 9, setiembre: 9, octubre: 10, noviembre: 11, diciembre: 12 };
-var dos = (n) => String(n).padStart(2, "0");
-function fechaLargaAISO(texto) {
-  const m = String(texto || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").match(/(\d{1,2})\s+de\s+([a-z]+)\s+de\s+(\d{4})/);
-  return m && MESES5[m[2]] ? `${m[3]}-${dos(MESES5[m[2]])}-${dos(m[1])}` : "";
-}
-var hhmm = (s) => {
-  const m = String(s || "").match(/(\d{1,2}):(\d{2})/);
-  return m ? `${dos(m[1])}:${m[2]}` : "";
-};
-var limpio = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
-var unicos = (xs) => Array.from(new Set(xs.filter(Boolean)));
-function boletinDeDescripcion(texto) {
-  const m = String(texto || "").match(/bol(?:et[ií]n|\.)?\s*(?:n[°º.]*\s*)?(\d{1,2}\.?\d{3}-\d{1,2})/i);
-  return m ? normalizarBoletin(m[1]) : "";
-}
-function parsearTablaSenado(raw) {
-  const data = Array.isArray(raw?.data) ? raw.data : [];
-  return data.map((s) => {
-    const puntos = (Array.isArray(s.TABLA) ? s.TABLA : []).map((p, i) => ({
-      posicion: Number(p.POSICION) || i + 1,
-      boletin: normalizarBoletin(limpio(p.BOLETIN)).includes("-") ? normalizarBoletin(limpio(p.BOLETIN)) : boletinDeDescripcion(p.MATERIA),
-      materia: limpio(p.MATERIA),
-      parte: limpio(p.PARTE_SESION),
-      quorum: limpio(p.ENCABEZADO || p.QUORUM),
-      enlace: /^https:\/\/tramitacion\.senado\.cl\//.test(String(p.LINK_PROYECTO || "")) ? String(p.LINK_PROYECTO) : ""
-    })).sort((a, b) => a.posicion - b.posicion);
-    return {
-      id: `sr-${limpio(s.ID_SESION)}`,
-      camara: "Senado",
-      numero: limpio(s.NUMERO_SESION),
-      fecha: fechaLargaAISO(s.FECHA),
-      horaInicio: hhmm(s.HORA_INICIO),
-      horaTermino: hhmm(s.HORA_TERMINO),
-      tipo: limpio(s.TIPO_SESION),
-      estado: "",
-      puntos,
-      votaciones: [],
-      boletines: unicos(puntos.map((p) => p.boletin))
-    };
-  }).filter((s) => s.id !== "sr-" && s.fecha);
-}
-function xmlTag2(xml, tag) {
-  const m = xml.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "i"));
-  return m ? m[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : "";
-}
-function xmlBloques2(xml, tag) {
-  return xml.match(new RegExp(`<${tag}(?:\\s[^>]*)?>[\\s\\S]*?</${tag}>`, "gi")) || [];
-}
-function parsearSesionesCamara(xml) {
-  return xmlBloques2(xml, "Sesion").map((b) => {
-    const ini = xmlTag2(b, "FechaInicio"), fin = xmlTag2(b, "FechaTermino");
-    return {
-      id: `cd-${xmlTag2(b, "Id")}`,
-      camara: "C\xE1mara",
-      numero: xmlTag2(b, "Numero"),
-      fecha: ini.slice(0, 10),
-      horaInicio: hhmm(ini.slice(11)),
-      horaTermino: hhmm(fin.slice(11)),
-      tipo: xmlTag2(b, "Tipo"),
-      estado: xmlTag2(b, "Estado"),
-      puntos: [],
-      votaciones: [],
-      boletines: [],
-      _ini: ini,
-      _fin: fin
-    };
-  }).filter((s) => s.id !== "cd-" && /^\d{4}-\d{2}-\d{2}$/.test(s.fecha));
-}
-function parsearVotacionesCamara(xml) {
-  return xmlBloques2(xml, "Votacion").map((b) => {
-    const descripcion = xmlTag2(b, "Descripcion");
-    return {
-      id: xmlTag2(b, "Id"),
-      fecha: xmlTag2(b, "Fecha"),
-      descripcion,
-      boletin: boletinDeDescripcion(descripcion),
-      si: parseInt(xmlTag2(b, "TotalSi")) || 0,
-      no: parseInt(xmlTag2(b, "TotalNo")) || 0,
-      abstencion: parseInt(xmlTag2(b, "TotalAbstencion")) || 0,
-      quorum: xmlTag2(b, "Quorum"),
-      resultado: xmlTag2(b, "Resultado"),
-      tipo: xmlTag2(b, "Tipo")
-    };
-  }).filter((v) => v.id && v.fecha);
-}
-function contarAsistencia(xml) {
-  const filas = xmlBloques2(xml, "Asistencia");
-  if (filas.length === 0) return void 0;
-  return { asisten: filas.filter((f) => /<TipoAsistencia[^>]*Valor="1"/i.test(f)).length, total: filas.length };
-}
-function asignarVotaciones(sesiones, votaciones) {
-  const t = (s) => new Date(s.length <= 10 ? `${s}T00:00:00` : s).getTime();
-  return sesiones.map((s) => {
-    const ini = t(s._ini || s.fecha) - 36e5;
-    const fin = t(s._fin || s._ini || s.fecha) + 3 * 36e5;
-    const propias = votaciones.filter((v) => {
-      const x = t(v.fecha);
-      return x >= ini && x <= fin;
-    }).sort((a, b) => a.fecha.localeCompare(b.fecha));
-    const { _ini, _fin, ...resto } = s;
-    return { ...resto, votaciones: propias, boletines: unicos([...s.boletines, ...propias.map((v) => v.boletin)]) };
-  });
-}
-
-// server/services/salaService.ts
+init_sala();
 var OPENDATA = "https://opendata.camara.cl/camaradiputados/WServices";
 var SENADO_TABLA = "https://web-back.senado.cl/api/weekly_table?limit=100";
 var COLECCION2 = "sesiones_sala";
@@ -14947,17 +14989,21 @@ var isoDe = (f) => {
 };
 var dias = (a, b) => Math.round(((/* @__PURE__ */ new Date(`${b}T12:00:00Z`)).getTime() - (/* @__PURE__ */ new Date(`${a}T12:00:00Z`)).getTime()) / 864e5);
 var conTiempo = (p, ms, def, alFallar) => new Promise((ok) => {
-  const reloj = setTimeout(() => {
-    alFallar?.();
+  let avisado = false;
+  const fallar = () => {
+    if (!avisado) {
+      avisado = true;
+      alFallar?.();
+    }
     ok(def);
-  }, ms);
+  };
+  const reloj = setTimeout(fallar, ms);
   p.then((v) => {
     clearTimeout(reloj);
     ok(v);
   }, () => {
     clearTimeout(reloj);
-    alFallar?.();
-    ok(def);
+    fallar();
   });
 });
 var mismaComision2 = (a, b) => {
@@ -15667,6 +15713,7 @@ async function fijarControl(cambios) {
   await escribirDoc(`${COLA}/_control`, cambios);
 }
 var SIN_TRABAJO = /* @__PURE__ */ new Set(["nada", "tope", "inactiva", "sin_youtube", "ocupado", "sin_credito", "cuota", "error_busqueda"]);
+var quedaTrabajo = (r) => r.ok && !SIN_TRABAJO.has(r.accion);
 async function siguientePaso(base) {
   const secreto = String(process.env.CRON_SECRET || "").trim();
   if (!secreto || !base) return;
@@ -22495,11 +22542,11 @@ apiRouter.post("/senado/sesiones/detalle/importar", expressText({ type: "text/pl
   if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   if (!Array.isArray(body?.detalles)) return res.status(400).json({ ok: false, error: "Faltan detalles." });
   try {
-    const n = await importarDetallesSesionesSenado(body.detalles.slice(0, 60));
+    const guardadas = await importarDetallesSesionesSenado(body.detalles.slice(0, 60));
     const ctx = globalThis[Symbol.for("@vercel/request-context")]?.get?.();
     const fondo = procesarPresentacionesPendientes(4, 5e4).catch(() => 0);
     if (ctx?.waitUntil) ctx.waitUntil(fondo);
-    res.json({ ok: true, detalles: n, registro: await registrarTrasImportar() });
+    res.json({ ok: true, detalles: guardadas.length, guardadas, registro: await registrarTrasImportar() });
   } catch (err) {
     res.status(422).json({ ok: false, error: err?.message || String(err) });
   }
@@ -23112,7 +23159,7 @@ async function pasoAuto(req, res) {
   try {
     const r = await pasoTranscripcionAutomatica();
     const control = await leerControl();
-    if (control.activa && r.ok && !["nada", "tope", "inactiva", "sin_youtube", "ocupado"].includes(r.accion)) {
+    if (control.activa && quedaTrabajo(r)) {
       const sig = siguientePaso(baseDe(req));
       const ctx = globalThis[Symbol.for("@vercel/request-context")]?.get?.();
       if (ctx?.waitUntil) ctx.waitUntil(sig);
