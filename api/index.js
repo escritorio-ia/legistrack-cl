@@ -8348,9 +8348,12 @@ var init_pauta = __esm({
 });
 
 // server/services/cacheService.ts
-var CacheService, cache;
+var noDisponible, TTL_FALLA, MAX_PROLONGAR, CacheService, cache;
 var init_cacheService = __esm({
   "server/services/cacheService.ts"() {
+    noDisponible = (d) => d === null || d === void 0 || typeof d === "object" && d.disponible === false;
+    TTL_FALLA = 60 * 1e3;
+    MAX_PROLONGAR = 24 * 60 * 60 * 1e3;
     CacheService = class _CacheService {
       constructor() {
         this.cache = /* @__PURE__ */ new Map();
@@ -8420,11 +8423,18 @@ var init_cacheService = __esm({
           return data;
         }
         if (data !== null && isStale) {
-          fetcher().then((fresh2) => this.set(key, fresh2, ttlMs)).catch((err) => console.error(`[Cache SWR Error for ${key}]:`, err));
+          fetcher().then((fresh2) => {
+            const previa = this.cache.get(key);
+            const origen = previa?.obtenidoEn ?? previa?.cachedAt ?? 0;
+            if (noDisponible(fresh2) && !noDisponible(data) && Date.now() - origen < MAX_PROLONGAR) {
+              this.set(key, data, TTL_FALLA);
+              this.cache.get(key).obtenidoEn = origen;
+            } else this.set(key, fresh2, noDisponible(fresh2) ? Math.min(ttlMs, TTL_FALLA) : ttlMs);
+          }).catch((err) => console.error(`[Cache SWR Error for ${key}]:`, err));
           return data;
         }
         const fresh = await fetcher();
-        this.set(key, fresh, ttlMs);
+        this.set(key, fresh, noDisponible(fresh) ? Math.min(ttlMs, TTL_FALLA) : ttlMs);
         return fresh;
       }
     };
@@ -9492,9 +9502,9 @@ Un segmento por cambio de orador, o cada 60 segundos como m\xE1ximo si habla la 
   })).filter((x) => x.texto);
   if (segmentos.length === 0) {
     if (sinVoz) {
-      const vacio2 = { disponible: true, parte, desde, hasta, segmentos: [], modelo: g.model, aviso: "En este tramo del video no se registran intervenciones habladas." };
-      cache.set(claveCache, vacio2, 24 * 60 * 60 * 1e3);
-      return vacio2;
+      const vacio3 = { disponible: true, parte, desde, hasta, segmentos: [], modelo: g.model, aviso: "En este tramo del video no se registran intervenciones habladas." };
+      cache.set(claveCache, vacio3, 24 * 60 * 60 * 1e3);
+      return vacio3;
     }
     return {
       disponible: false,
@@ -9879,10 +9889,10 @@ function generateDynamicProyecto(id) {
     fechaIngreso: "",
     materia: "Sin informaci\xF3n",
     autores: "No disponible",
-    iniciativa: "Moci\xF3n",
+    iniciativa: "No informado",
     patrocinantes: 0,
     urgencia: "No informada",
-    camaraOrigen: "Diputados",
+    camaraOrigen: "No informado",
     comisionActual: "Sin informaci\xF3n",
     comisionesHistoricas: [],
     linkCongreso: urlSenado,
@@ -9911,31 +9921,35 @@ var init_proyectosResolver = __esm({
   "src/utils/proyectosResolver.ts"() {
     init_comisionesData();
     MATERIA_COMISION_MAP = {
-      "07": { comision: "Comisi\xF3n de Constituci\xF3n, Legislaci\xF3n, Justicia y Reglamento", materia: "Derecho Constitucional y Justicia" },
-      "13": { comision: "Comisi\xF3n de Trabajo y Previsi\xF3n Social", materia: "Legislaci\xF3n Laboral y Previsi\xF3n Social" },
-      "05": { comision: "Comisi\xF3n de Hacienda", materia: "Finanzas P\xFAblicas y Tributaci\xF3n" },
-      "11": { comision: "Comisi\xF3n de Seguridad Ciudadana", materia: "Seguridad P\xFAblica y Orden Institucional" },
-      "25": { comision: "Comisi\xF3n de Seguridad P\xFAblica", materia: "Seguridad P\xFAblica y Lucha contra el Crimen" },
-      "04": { comision: "Comisi\xF3n de Educaci\xF3n", materia: "Educaci\xF3n y Formaci\xF3n T\xE9cnico-Profesional" },
-      "15": { comision: "Comisi\xF3n de Salud", materia: "Salud P\xFAblica y Medicamentos" },
-      "19": { comision: "Comisi\xF3n de Defensa Nacional", materia: "Defensa Nacional y Fuerzas Armadas" },
-      "12": { comision: "Comisi\xF3n de Medio Ambiente y Recursos Naturales", materia: "Medio Ambiente y Cambio Clim\xE1tico" },
-      "14": { comision: "Comisi\xF3n de Vivienda, Desarrollo Urbano y Bienes Nacionales", materia: "Vivienda, Urbanismo y Territorio" },
-      "06": { comision: "Comisi\xF3n de Gobierno Interior, Nacionalidad, Ciudadan\xEDa y Regionalizaci\xF3n", materia: "Gobierno Interior y Descentralizaci\xF3n" },
-      "08": { comision: "Comisi\xF3n de Relaciones Exteriores, Asuntos Interparlamentarios e Integraci\xF3n Latinoamericana", materia: "Relaciones Internacionales y Tratados" },
-      "09": { comision: "Comisi\xF3n de Obras P\xFAblicas, Transportes y Telecomunicaciones", materia: "Transportes, Infraestructura y Telecomunicaciones" },
-      "10": { comision: "Comisi\xF3n de Agricultura, Silvicultura y Desarrollo Rural", materia: "Agricultura, Silvicultura y Riego" },
-      "02": { comision: "Comisi\xF3n de Miner\xEDa y Energ\xEDa", materia: "Miner\xEDa, Energ\xEDas Renovables y Recursos Naturales" },
+      "01": { comision: "Comisi\xF3n de Agricultura, Silvicultura y Desarrollo Rural", materia: "Agricultura, Silvicultura y Desarrollo Rural" },
+      "02": { comision: "Comisi\xF3n de Defensa Nacional", materia: "Defensa Nacional y Fuerzas Armadas" },
       "03": { comision: "Comisi\xF3n de Econom\xEDa, Fomento; Micro, Peque\xF1a y Mediana Empresa, Protecci\xF3n de los Consumidores y Turismo", materia: "Econom\xEDa y Fomento Productivo" },
+      "04": { comision: "Comisi\xF3n de Educaci\xF3n", materia: "Educaci\xF3n y Formaci\xF3n T\xE9cnico-Profesional" },
+      "05": { comision: "Comisi\xF3n de Hacienda", materia: "Finanzas P\xFAblicas y Tributaci\xF3n" },
+      "06": { comision: "Comisi\xF3n de Gobierno Interior, Nacionalidad, Ciudadan\xEDa y Regionalizaci\xF3n", materia: "Gobierno Interior y Descentralizaci\xF3n" },
+      "07": { comision: "Comisi\xF3n de Constituci\xF3n, Legislaci\xF3n, Justicia y Reglamento", materia: "Derecho Constitucional y Justicia" },
+      "08": { comision: "Comisi\xF3n de Miner\xEDa y Energ\xEDa", materia: "Miner\xEDa y Energ\xEDa" },
+      "09": { comision: "Comisi\xF3n de Obras P\xFAblicas, Transportes y Telecomunicaciones", materia: "Obras P\xFAblicas" },
+      "10": { comision: "Comisi\xF3n de Relaciones Exteriores, Asuntos Interparlamentarios e Integraci\xF3n Latinoamericana", materia: "Relaciones Internacionales y Tratados" },
+      "11": { comision: "Comisi\xF3n de Salud", materia: "Salud P\xFAblica y Medicamentos" },
+      "12": { comision: "Comisi\xF3n de Medio Ambiente y Recursos Naturales", materia: "Medio Ambiente y Cambio Clim\xE1tico" },
+      "13": { comision: "Comisi\xF3n de Trabajo y Previsi\xF3n Social", materia: "Legislaci\xF3n Laboral y Previsi\xF3n Social" },
+      "14": { comision: "Comisi\xF3n de Vivienda, Desarrollo Urbano y Bienes Nacionales", materia: "Vivienda, Urbanismo y Territorio" },
+      "15": { comision: "Comisi\xF3n de Obras P\xFAblicas, Transportes y Telecomunicaciones", materia: "Transportes y Telecomunicaciones" },
+      "16": { comision: "Comisi\xF3n de R\xE9gimen Interno y Administraci\xF3n", materia: "R\xE9gimen Interno del Congreso" },
       "17": { comision: "Comisi\xF3n de Derechos Humanos y Pueblos Originarios", materia: "Derechos Humanos y Pueblos Originarios" },
-      "18": { comision: "Comisi\xF3n de Deportes y Recreaci\xF3n", materia: "Deportes y Actividad F\xEDsica" },
-      "20": { comision: "Comisi\xF3n de Recursos H\xEDdricos y Desertificaci\xF3n", materia: "Recursos H\xEDdricos y Aguas" },
-      "21": { comision: "Comisi\xF3n de Pesca, Acuicultura e Intereses Mar\xEDtimos", materia: "Pesca y Acuicultura" },
-      "24": { comision: "Comisi\xF3n de Pesca, Acuicultura e Intereses Mar\xEDtimos", materia: "Pesca, Acuicultura e Intereses Mar\xEDtimos" },
-      "34": { comision: "Comisi\xF3n de Mujeres y Equidad de G\xE9nero", materia: "Mujeres, Equidad de G\xE9nero y Cuidados" },
-      "35": { comision: "Comisi\xF3n de Personas Mayores y Discapacidad", materia: "Personas Mayores, Dependencia e Inclusi\xF3n" },
-      "36": { comision: "Comisi\xF3n de Futuro, Ciencias, Tecnolog\xEDa, Conocimiento e Innovaci\xF3n", materia: "Ciencia, Inteligencia Artificial e Innovaci\xF3n" },
-      "00": { comision: "Comisi\xF3n Especial Mixta de Presupuestos", materia: "Normativa General" }
+      "18": { comision: "Comisi\xF3n de la Familia", materia: "Familia" },
+      "19": { comision: "Comisi\xF3n de Futuro, Ciencias, Tecnolog\xEDa, Conocimiento e Innovaci\xF3n", materia: "Ciencia, Tecnolog\xEDa e Innovaci\xF3n" },
+      "21": { comision: "Comisi\xF3n de Pesca, Acuicultura e Intereses Mar\xEDtimos", materia: "Pesca, Acuicultura e Intereses Mar\xEDtimos" },
+      "22": { comision: "Comisi\xF3n de Bomberos", materia: "Bomberos" },
+      "24": { comision: "Comisi\xF3n de Cultura, Artes y Comunicaciones", materia: "Cultura, Artes y Comunicaciones" },
+      "25": { comision: "Comisi\xF3n de Seguridad Ciudadana", materia: "Seguridad P\xFAblica" },
+      "29": { comision: "Comisi\xF3n de Deportes y Recreaci\xF3n", materia: "Deportes y Actividad F\xEDsica" },
+      "31": { comision: "Comisi\xF3n de Desarrollo Social, Superaci\xF3n de la Pobreza y Planificaci\xF3n", materia: "Desarrollo Social y Superaci\xF3n de la Pobreza" },
+      "33": { comision: "Comisi\xF3n de Recursos H\xEDdricos y Desertificaci\xF3n", materia: "Recursos H\xEDdricos y Desertificaci\xF3n" },
+      "34": { comision: "Comisi\xF3n de Mujeres y Equidad de G\xE9nero", materia: "Mujeres y Equidad de G\xE9nero" },
+      "35": { comision: "Comisi\xF3n de Personas Mayores y Discapacidad", materia: "Personas Mayores y Discapacidad" },
+      "37": { comision: "Comisi\xF3n de Cultura, Patrimonio, Artes, Deportes y Recreaci\xF3n del Senado", materia: "Cultura y Patrimonio" }
     };
     indiceOficial = [];
     indiceOficialRegistrado = () => indiceOficial.length > 0;
@@ -10314,7 +10328,7 @@ function proyectoDesdeXmlSenado(xml, digits) {
   const sufijo = (boletin.split("-")[1] || "").padStart(2, "0");
   const mapeoSufijo = MATERIA_COMISION_MAP[sufijo];
   const materia = mapeoSufijo ? mapeoSufijo.materia : "Sin clasificar";
-  let comisionActual = mapeoSufijo ? mapeoSufijo.comision : "No informada";
+  let comisionActual = "No informada";
   let siguienteSesion2 = void 0;
   if (subetapa) {
     const limpia = limpiarNombreComision(subetapa);
@@ -10391,7 +10405,7 @@ function proyectoDesdeXmlSenado(xml, digits) {
     const m = a.match(/^([^,]+),\s*(.+)$/);
     return m ? `${m[2]} ${m[1]}` : a;
   }).join(", ");
-  const resumen = [
+  const resumen2 = [
     `${iniciativa === "Mensaje" ? "Mensaje presidencial" : "Moci\xF3n parlamentaria"} ingresada el ${fechaTxt} en ${camaraTxt}.`,
     materia !== "Sin clasificar" ? `Materia: ${materia}.` : "",
     `Etapa actual: ${etapa}${subetapa ? ` (${subetapa.trim()})` : ""}; estado: ${estado.trim()}.`,
@@ -10425,7 +10439,7 @@ function proyectoDesdeXmlSenado(xml, digits) {
   const p = {
     id: formatBoletin(boletin),
     titulo,
-    resumen,
+    resumen: resumen2,
     fechaIngreso,
     iniciativa,
     estado: estado.trim(),
@@ -10544,8 +10558,9 @@ function listadoToProyecto(item) {
     urgencia: "No informada",
     // el listado no informa la urgencia
     patrocinantes: 0,
-    iniciativa: "Moci\xF3n",
-    comisionActual: mapeo ? mapeo.comision : "No informada",
+    iniciativa: "No informado",
+    // el listado no distingue mensaje de moción
+    comisionActual: "No informada",
     diasTramitacion: dias2,
     timeline: [],
     documentos: [],
@@ -10657,7 +10672,7 @@ async function fetchSenadoComisionProyectosLive(senadoId, comisionNombre = "Sena
               etapa: stage,
               fechaIngreso: fecha,
               materia: comisionNombre,
-              iniciativa: "Moci\xF3n",
+              iniciativa: "No informado",
               // el listado no distingue mensaje/moción; ver ficha oficial
               patrocinantes: 0,
               urgencia: "No informada",
@@ -10723,7 +10738,7 @@ function proyectosDesdeFilasTramitacion(filas, comiid, comisionNombre) {
     etapa: "Ver ficha oficial",
     fechaIngreso: f.fecha,
     materia: comisionNombre,
-    iniciativa: "Moci\xF3n",
+    iniciativa: "No informado",
     patrocinantes: 0,
     urgencia: "No informada",
     camaraOrigen: "No informado",
@@ -11072,8 +11087,8 @@ Reglas: usa SOLO lo que dicen los extractos; no inventes nombres, cargos, cifras
   };
   const lista3 = (b) => b.split("\n").map((l) => l.replace(/^\s*[-•]\s*/, "").trim()).filter((l) => l && !/^no informado\.?$/i.test(l));
   const expositores = seccion("EXPOSITORES").split("\n").map((l) => l.split("|").map((x) => x.trim())).filter((x) => x.length >= 2 && x[0] && !/^nombre$/i.test(x[0])).map((x) => ({ nombre: x[0].replace(/^\s*[-•]\s*/, ""), cargo: x[1] || "", planteo: x.slice(2).join(" | ") }));
-  const resumen = seccion("RESUMEN");
-  if (!resumen && expositores.length === 0) {
+  const resumen2 = seccion("RESUMEN");
+  if (!resumen2 && expositores.length === 0) {
     const det = intentos2.filter((i) => i.configured && i.error).map((i) => `${i.provider}: ${String(i.error).slice(0, 80)}`).join(" | ");
     return { disponible: false, comision, motivo: `No fue posible generar el resumen con IA en este momento.${det ? ` Detalle: ${det}` : ""}` };
   }
@@ -11087,7 +11102,7 @@ Reglas: usa SOLO lo que dicen los extractos; no inventes nombres, cargos, cifras
     expositores,
     votaciones: lista3(seccion("VOTACIONES")),
     cambios: lista3(seccion("CAMBIOS")),
-    resumen,
+    resumen: resumen2,
     generado: (/* @__PURE__ */ new Date()).toISOString()
   };
   cache.set(clave2, r, 7 * 24 * 60 * 60 * 1e3);
@@ -11104,10 +11119,15 @@ async function importarSesionesSenado(idComision, filas) {
     fracasada: /^s[ií]/i.test(String(f.FRACASADA || ""))
   }));
   if (sesiones.length === 0) throw new Error("No llegaron sesiones.");
+  const prev = await fetch(FS_SES(idComision), { signal: AbortSignal.timeout(1e4) });
+  if (!prev.ok && prev.status !== 404) throw new Error(`No se pudieron leer las sesiones guardadas (HTTP ${prev.status}).`);
+  const guardadas = prev.ok ? JSON.parse((await prev.json())?.fields?.payload?.stringValue || "[]") : [];
+  const nuevas = new Set(sesiones.map((s) => s.idSesion));
+  const todas = [...sesiones, ...guardadas.filter((s) => !nuevas.has(Number(s.idSesion)))].sort((a, b) => b.idSesion - a.idSesion);
   const r = await fetch(FS_SES(idComision), {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ fields: { payload: { stringValue: JSON.stringify(sesiones) }, actualizado: { stringValue: (/* @__PURE__ */ new Date()).toISOString() } } }),
+    body: JSON.stringify({ fields: { payload: { stringValue: JSON.stringify(todas) }, actualizado: { stringValue: (/* @__PURE__ */ new Date()).toISOString() } } }),
     signal: AbortSignal.timeout(1e4)
   });
   if (!r.ok) throw new Error(`Firestore respondi\xF3 HTTP ${r.status}`);
@@ -11726,7 +11746,8 @@ function combinarSesion(id, f) {
     // El detalle oficial (con aspectos y acuerdos por punto) manda; si no existe, la pauta de la citación o del registro.
     puntos: det?.puntos?.length ? det.puntos : cit?.puntos?.length ? cit.puntos : his?.puntos || [],
     invitados: cit?.invitados || null,
-    resultado: res?.resultado || null,
+    resultado: res?.resultado || (his?.fracasada ? "Sesi\xF3n fracasada" : null),
+    fracasada: !!his?.fracasada,
     enlaces: Array.from(new Set([cit?.url, his?.url, det?.url, res?.url].filter(Boolean))),
     actualizado: f.actualizado?.stringValue
   };
@@ -11760,10 +11781,25 @@ async function sesionesRegistradasDeComision(comisionId) {
   const filas = await r.json();
   return unirSesionesLeidas(filas.filter((x) => x.document).map((x) => combinarSesion(idDoc(x.document), x.document.fields || {}))).sort((a, c) => c.fecha.localeCompare(a.fecha) || c.id.localeCompare(a.id));
 }
-async function sesionRegistradaPorFecha(comision, fechaTexto, hora) {
-  const iso3 = /^\d{4}-\d{2}-\d{2}$/.test(fechaTexto) ? fechaTexto : fechaISO2(fechaTexto);
+function elegirSesion(sesiones, comision, p) {
   const objetivo = nombreComisionNorm(comision);
-  if (!iso3 || !objetivo) return null;
+  if (!objetivo) return null;
+  const deCamara = sesiones.filter((s) => !p.camara || s.camara === p.camara);
+  const exactas = deCamara.filter((s) => nombreComisionNorm(s.comisionNombre) === objetivo);
+  let c = exactas.length ? exactas : deCamara.filter((s) => {
+    const n = nombreComisionNorm(s.comisionNombre);
+    return n && (n.includes(objetivo) || objetivo.includes(n));
+  });
+  const hh = String(p.hora || "").match(/(\d{1,2}):(\d{2})/);
+  if (hh && c.length > 1) {
+    const h = `${hh[1].padStart(2, "0")}:${hh[2]}`;
+    c = c.filter((s) => String(s.hora || "").includes(h));
+  }
+  return c.length === 1 ? c[0] : null;
+}
+async function sesionRegistradaPorFecha(comision, fechaTexto, hora, camara) {
+  const iso3 = /^\d{4}-\d{2}-\d{2}$/.test(fechaTexto) ? fechaTexto : fechaISO2(fechaTexto);
+  if (!iso3) return null;
   const { base, key } = conexion();
   const r = await fetch(`${base}:runQuery?key=${key}`, {
     method: "POST",
@@ -11773,18 +11809,7 @@ async function sesionRegistradaPorFecha(comision, fechaTexto, hora) {
   });
   if (!r.ok) return null;
   const filas = await r.json();
-  const candidatas = unirSesionesLeidas(filas.filter((x) => x.document).map((x) => combinarSesion(idDoc(x.document), x.document.fields || {}))).filter((s) => {
-    const n = nombreComisionNorm(s.comisionNombre);
-    return n && (n === objetivo || n.includes(objetivo) || objetivo.includes(n));
-  });
-  if (candidatas.length === 0) return null;
-  const hh = String(hora || "").match(/(\d{1,2}):(\d{2})/);
-  if (hh && candidatas.length > 1) {
-    const h = `${hh[1].padStart(2, "0")}:${hh[2]}`;
-    const exacta = candidatas.find((s) => String(s.hora || "").includes(h));
-    if (exacta) return exacta;
-  }
-  return candidatas.sort((a, b) => b.fuentes.length - a.fuentes.length)[0];
+  return elegirSesion(unirSesionesLeidas(filas.filter((x) => x.document).map((x) => combinarSesion(idDoc(x.document), x.document.fields || {}))), comision, { camara, hora });
 }
 var COLECCION, FUENTES, slug2, nombreCamara, nombreSenado, idSenadoApp, idDoc, sv, INDICE, enCurso, ultima, INTERVALO_MIN_MS, nombreComisionNorm;
 var init_registroSesionesService = __esm({
@@ -11810,6 +11835,100 @@ var init_registroSesionesService = __esm({
     ultima = 0;
     INTERVALO_MIN_MS = 60 * 60 * 1e3;
     nombreComisionNorm = (s) => String(s || "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/\b(comision|especial|permanente|mixta|unida|unidas|de|del|la|las|el|los|y|e)\b/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  }
+});
+
+// server/services/usuariosService.ts
+var usuariosService_exports = {};
+__export(usuariosService_exports, {
+  actualizarUsuario: () => actualizarUsuario,
+  cambiarClave: () => cambiarClave,
+  claveSegura: () => claveSegura,
+  claveTemporal: () => claveTemporal,
+  correoValido: () => correoValido,
+  crearUsuario: () => crearUsuario,
+  estadoUsuario: () => estadoUsuario,
+  idUsuario: () => idUsuario,
+  listarUsuarios: () => listarUsuarios,
+  obtenerUsuario: () => obtenerUsuario,
+  restablecerClave: () => restablecerClave,
+  validarIngreso: () => validarIngreso
+});
+import { randomBytes, scryptSync, timingSafeEqual } from "crypto";
+function cifrar(clave2) {
+  const sal = randomBytes(16);
+  const h = scryptSync(clave2, sal, 64, { N: 16384, r: 8, p: 1 });
+  return `scrypt$16384$${sal.toString("base64")}$${h.toString("base64")}`;
+}
+function verificar(clave2, guardado) {
+  const [alg, n, sal, h] = String(guardado || "").split("$");
+  if (alg !== "scrypt" || !sal || !h) return false;
+  const esperado = Buffer.from(h, "base64");
+  const calc = scryptSync(clave2, Buffer.from(sal, "base64"), esperado.length, { N: Number(n) || 16384, r: 8, p: 1 });
+  return calc.length === esperado.length && timingSafeEqual(calc, esperado);
+}
+function claveTemporal() {
+  const abc = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+  const b = randomBytes(12);
+  return Array.from(b, (x) => abc[x % abc.length]).join("").replace(/(.{4})(?=.)/g, "$1-");
+}
+async function obtenerUsuario(correo) {
+  const d = await leerDoc(`usuarios/${idUsuario(correo)}`).catch(() => null);
+  return d?.correo ? { ...publico(d), hash: String(d.hash || "") } : null;
+}
+async function estadoUsuario(correo) {
+  const d = await leerDoc(`usuarios/${idUsuario(correo)}`);
+  return d?.correo ? { activo: d.activo !== false, rol: d.rol === "admin" ? "admin" : "analista" } : null;
+}
+async function listarUsuarios() {
+  const filas = await consultar({ from: [{ collectionId: "usuarios" }], select: { fields: ["correo", "nombre", "rol", "activo", "debeCambiar", "creado", "creadoPor", "ultimoIngreso"].map((f) => ({ fieldPath: f })) }, limit: 500 });
+  return filas.map((f) => publico(camposAObjeto(f.datos))).sort((a, b) => a.nombre.localeCompare(b.nombre));
+}
+async function validarIngreso(correo, clave2) {
+  const u = await obtenerUsuario(correo);
+  if (!u || !u.activo || !verificar(clave2, u.hash)) return null;
+  await escribirDoc(`usuarios/${idUsuario(correo)}`, { ultimoIngreso: (/* @__PURE__ */ new Date()).toISOString() }).catch(() => void 0);
+  const { hash, ...resto } = u;
+  return resto;
+}
+async function crearUsuario(datos, creadoPor) {
+  const correo = String(datos.correo || "").trim().toLowerCase();
+  if (!correoValido(correo)) throw new Error("Correo no v\xE1lido.");
+  if (await obtenerUsuario(correo)) throw new Error("Ya existe un usuario con ese correo.");
+  const clave2 = claveTemporal();
+  const usuario = { correo, nombre: String(datos.nombre || "").trim().slice(0, 80), rol: datos.rol === "admin" ? "admin" : "analista", activo: true, debeCambiar: true, creado: (/* @__PURE__ */ new Date()).toISOString(), creadoPor };
+  await escribirDoc(`usuarios/${idUsuario(correo)}`, { ...usuario, hash: cifrar(clave2) });
+  return { usuario, claveTemporal: clave2 };
+}
+async function actualizarUsuario(correo, cambios) {
+  if (!await obtenerUsuario(correo)) throw new Error("Usuario no encontrado.");
+  const c = {};
+  if (typeof cambios.activo === "boolean") c.activo = cambios.activo;
+  if (cambios.rol === "admin" || cambios.rol === "analista") c.rol = cambios.rol;
+  if (typeof cambios.nombre === "string") c.nombre = cambios.nombre.trim().slice(0, 80);
+  if (Object.keys(c).length) await escribirDoc(`usuarios/${idUsuario(correo)}`, c);
+}
+async function restablecerClave(correo) {
+  if (!await obtenerUsuario(correo)) throw new Error("Usuario no encontrado.");
+  const clave2 = claveTemporal();
+  await escribirDoc(`usuarios/${idUsuario(correo)}`, { hash: cifrar(clave2), debeCambiar: true });
+  return clave2;
+}
+async function cambiarClave(correo, actual, nueva) {
+  const u = await obtenerUsuario(correo);
+  if (!u || !verificar(actual, u.hash)) throw new Error("La contrase\xF1a actual no es correcta.");
+  if (!claveSegura(nueva)) throw new Error("La nueva contrase\xF1a debe tener al menos 10 caracteres, con letras y n\xFAmeros.");
+  if (actual === nueva) throw new Error("La nueva contrase\xF1a debe ser distinta de la actual.");
+  await escribirDoc(`usuarios/${idUsuario(correo)}`, { hash: cifrar(nueva), debeCambiar: false });
+}
+var idUsuario, correoValido, claveSegura, publico;
+var init_usuariosService = __esm({
+  "server/services/usuariosService.ts"() {
+    init_firestoreRest();
+    idUsuario = (correo) => String(correo || "").trim().toLowerCase().replace(/[^a-z0-9@._-]/g, "").replace(/[@.]/g, "_");
+    correoValido = (c) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c || "").trim());
+    claveSegura = (c) => String(c || "").length >= 10 && /[a-zA-Z]/.test(c) && /\d/.test(c);
+    publico = (d) => ({ correo: d.correo, nombre: d.nombre || "", rol: d.rol === "admin" ? "admin" : "analista", activo: d.activo !== false, debeCambiar: !!d.debeCambiar, creado: d.creado || "", creadoPor: d.creadoPor || "", ultimoIngreso: d.ultimoIngreso || void 0 });
   }
 });
 
@@ -11865,7 +11984,8 @@ function validarInforme(raw, segmentos, boletinesTabla, parcial, oficial, modo =
   const permitidos = new Set([...boletinesTabla.map(normalizarBoletin), ...boletinesEnTexto(desdeActa ? corpus : segmentos.map((g) => g.texto).join(" "))].filter(Boolean));
   let descartados = 0;
   const ordenados = segmentos.filter((g) => isFinite(Number(g.segundos))).slice().sort((a, b) => a.segundos - b.segundos);
-  const tramos = ordenados.map((g, k) => ({ desde: g.segundos - TOLERANCIA, hasta: (ordenados[k + 1]?.segundos ?? g.segundos + 1800) + TOLERANCIA, orador: norm3(g.orador) }));
+  const alcance = (g) => g.segundos + Math.max(60, String(g.texto || "").split(/\s+/).filter(Boolean).length);
+  const tramos = ordenados.map((g, k) => ({ desde: g.segundos - TOLERANCIA, hasta: Math.min(ordenados[k + 1]?.segundos ?? Infinity, alcance(g)) + TOLERANCIA, orador: norm3(g.orador) }));
   const minutoValido = (v, orador) => {
     const s = minutoASegundos(v);
     if (!isFinite(s)) return null;
@@ -12090,7 +12210,8 @@ function parsearCitacionesCamaraHtml(html) {
         fecha: fechaStr,
         comisionNombre: rawComision,
         comisionSlug: slug4 || void 0,
-        citacionNumero: `Citaci\xF3n Oficial N\xB0 ${totalCount}`,
+        citacionNumero: "Citaci\xF3n",
+        // la página no informa el número de la citación
         hora: rawHora,
         lugar: rawLugar,
         tipo: rawComision.startsWith("CEI") ? "Comisi\xF3n Especial Investigadora" : "Sesi\xF3n de Comisi\xF3n",
@@ -12372,8 +12493,8 @@ async function fetchCamaraProyectoOficial(boletinRaw) {
         opendataGet(`WSLegislativo.asmx/retornarProyectoLey?prmNumeroBoletin=${boletin}`),
         opendataGet(`WSLegislativo.asmx/retornarVotacionesXProyectoLey?prmNumeroBoletin=${boletin}`).catch(() => "")
       ]);
-      const vacio2 = /xsi:nil="true"\s*\/?>\s*$/.test(xmlProy.trim()) || !xmlTag(xmlProy, "NumeroBoletin");
-      const proyecto = vacio2 ? void 0 : {
+      const vacio3 = /xsi:nil="true"\s*\/?>\s*$/.test(xmlProy.trim()) || !xmlTag(xmlProy, "NumeroBoletin");
+      const proyecto = vacio3 ? void 0 : {
         id: xmlTag(xmlProy, "Id"),
         boletin: xmlTag(xmlProy, "NumeroBoletin"),
         nombre: xmlTag(xmlProy, "Nombre"),
@@ -12480,6 +12601,31 @@ var init_camaraService = __esm({
   }
 });
 
+// server/services/conservarDatos.ts
+function soloConContenido(datos) {
+  return Object.fromEntries(Object.entries(datos).filter(([, v]) => !vacio(v)));
+}
+function completarCon(nuevo, previo) {
+  if (!previo) return nuevo;
+  const r = { ...nuevo };
+  for (const [k, v] of Object.entries(previo)) if (vacio(r[k]) && !vacio(v)) r[k] = v;
+  if (Array.isArray(nuevo.boletines) && Array.isArray(previo.boletines)) r.boletines = Array.from(/* @__PURE__ */ new Set([...nuevo.boletines, ...previo.boletines]));
+  return r;
+}
+function unirPuntos(previos, nuevos) {
+  if (!nuevos.length) return previos || [];
+  return nuevos.map((p) => completarCon(p, (previos || []).find((x) => x?.texto && x.texto === p.texto)));
+}
+function elegirVideo(videos, conFecha, usados) {
+  return videos.find((v) => conFecha(v.title) && !usados.has(v.id)) || null;
+}
+var vacio;
+var init_conservarDatos = __esm({
+  "server/services/conservarDatos.ts"() {
+    vacio = (v) => v === void 0 || v === null || v === "" || Array.isArray(v) && v.length === 0;
+  }
+});
+
 // server/services/actasCamaraService.ts
 var actasCamaraService_exports = {};
 __export(actasCamaraService_exports, {
@@ -12571,7 +12717,10 @@ async function importarSesionCamara(p) {
     return `${n}-${s.padStart(2, "0")}`;
   })));
   const url = `https://www.camara.cl/legislacion/comisiones/sesiones.aspx?prmID=${p.comisionPrmId}&prmIdTipo=2101`;
-  await escribirDoc(`actas_camara/${p.sesionId}`, {
+  const previa = await leerDoc(`actas_camara/${p.sesionId}`);
+  const puntosNuevos = unirPuntos(previa?.puntos, det.puntos.map((x, i) => ({ numero: i + 1, texto: x.materia, boletines: x.boletines, invitados: x.invitados || "", resultado: x.resultado || "" })));
+  const todosBoletines = Array.from(/* @__PURE__ */ new Set([...boletines, ...previa?.boletines || []]));
+  await escribirDoc(`actas_camara/${p.sesionId}`, soloConContenido({
     comisionPrmId: p.comisionPrmId,
     comisionId: c ? `cd-${c.id}` : "",
     comision,
@@ -12582,17 +12731,17 @@ async function importarSesionCamara(p) {
     termino: String(p.termino || ""),
     estado: String(p.estado || ""),
     docId: p.actaDocId || "",
-    url: p.actaDocId ? `https://www.camara.cl/verDoc.aspx?prmID=${p.actaDocId}&prmTipo=DOCUMENTO_COMISIONSESIONACTA` : url,
+    url: p.actaDocId ? `https://www.camara.cl/verDoc.aspx?prmID=${p.actaDocId}&prmTipo=DOCUMENTO_COMISIONSESIONACTA` : previa?.url || url,
     cuentaUrl: p.cuentaDocId ? `https://www.camara.cl/verDoc.aspx?prmID=${p.cuentaDocId}&prmTipo=DOCUMENTO_COMISIONSESIONCUENTA` : "",
     texto: acta.slice(0, 3e5),
     cuenta: cuenta.slice(0, 1e5),
     asistencia,
-    puntos: det.puntos.map((x, i) => ({ numero: i + 1, texto: x.materia, boletines: x.boletines, invitados: x.invitados || "", resultado: x.resultado || "" })),
+    puntos: puntosNuevos,
     votaciones: det.votaciones,
     diputadosAsistentes: det.asistencia.asistentes,
-    boletines,
+    boletines: todosBoletines,
     importadoEn: (/* @__PURE__ */ new Date()).toISOString()
-  });
+  }));
   if (c && det.puntos.length) {
     await registrarAportes([{
       id: idSesion("C\xE1mara", c.id, fecha, p.hora || ""),
@@ -12601,12 +12750,12 @@ async function importarSesionCamara(p) {
       comisionId: `cd-${c.id}`,
       comisionNombre: comision,
       fecha,
-      boletines,
+      boletines: todosBoletines,
       datos: {
         inicio: p.hora || null,
         termino: p.termino || null,
         url,
-        puntos: det.puntos.map((x, i) => ({ numero: i + 1, texto: x.materia, boletines: x.boletines, acuerdos: x.resultado || null, invitados: x.invitados || null, asistentes: det.asistencia.asistentes.join("; ") || null }))
+        puntos: puntosNuevos.map((x) => ({ numero: x.numero, texto: x.texto, boletines: x.boletines, acuerdos: x.resultado || null, invitados: x.invitados || null, asistentes: (det.asistencia.asistentes.length ? det.asistencia.asistentes : previa?.diputadosAsistentes || []).join("; ") || null }))
       }
     }]).catch(() => void 0);
   }
@@ -12765,6 +12914,7 @@ var init_actasCamaraService = __esm({
     init_boletines();
     init_firestoreRest();
     init_camaraService();
+    init_conservarDatos();
     init_registroSesionesService();
     MESES4 = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12 };
     OPENDATA_SESIONES = "https://opendata.camara.cl/camaradiputados/WServices/WSComision.asmx/retornarSesionesXComisionYAnno";
@@ -12781,12 +12931,13 @@ __export(informeSesionService_exports, {
   generarInformeSesion: () => generarInformeSesion,
   generarInformeSesionSoloOpenAI: () => generarInformeSesionSoloOpenAI
 });
-async function resultadoOficial(comision, fecha, hora) {
-  const normC = (x) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(comision|de|del|la|el|y)\b/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+async function resultadoOficial(comision, fecha, hora, camara) {
   let base = null;
+  let camaraSesion = camara || "";
   try {
-    const s = await sesionRegistradaPorFecha(comision, fecha, hora);
+    const s = await sesionRegistradaPorFecha(comision, fecha, hora, camara);
     if (s) {
+      camaraSesion = s.camara;
       const puntos = s.puntos.map((p) => ({ numero: p.numero, texto: p.texto, acuerdos: p.acuerdos || null, invitados: p.invitados || null, asistentes: p.asistentes || null }));
       base = { fuentes: s.fuentes, resultado: s.resultado, invitados: s.invitados, puntos, enlaces: s.enlaces };
     }
@@ -12794,11 +12945,7 @@ async function resultadoOficial(comision, fecha, hora) {
   }
   try {
     const iso3 = /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha : fechaISO2(fecha);
-    const objetivo = normC(comision);
-    const acta = iso3 ? (await actasDeFecha(iso3)).find((a) => {
-      const n = normC(a.comision);
-      return n && objetivo && (n.includes(objetivo) || objetivo.includes(n));
-    }) : void 0;
+    const acta = iso3 && camaraSesion === "C\xE1mara" ? elegirSesion((await actasDeFecha(iso3)).filter((a) => a.texto).map((a) => ({ ...a, camara: "C\xE1mara", comisionNombre: a.comision, hora: a.hora || null })), comision, { hora }) : null;
     if (acta) {
       base = base || { fuentes: [], resultado: null, invitados: null, puntos: [], enlaces: [] };
       base.acta = acta.texto.slice(0, 4e4);
@@ -12935,7 +13082,7 @@ async function generarInformeSesionOpenAI(p) {
   if (segmentos.length < 5) return { disponible: false, motivo: "La transcripci\xF3n tiene muy poco texto para redactar un informe." };
   const transcripcion = transcripcionParaPrompt(segmentos);
   if (transcripcion.length > MAX_CARACTERES) return { disponible: false, motivo: "La transcripci\xF3n excede el tama\xF1o que se puede procesar en una sola consulta." };
-  const oficial = await resultadoOficial(p.comision, p.fecha);
+  const oficial = await resultadoOficial(p.comision, p.fecha, p.hora, p.camara);
   const { openaiJSON: openaiJSON2 } = await Promise.resolve().then(() => (init_openaiService(), openaiService_exports));
   const r = await openaiJSON2(prompt({ comision: p.comision, fecha: p.fecha, tabla: p.tabla || [], boletines: p.boletines || [], transcripcion, oficial }), ESQUEMA, { maxTokens: 32e3, presupuestoMs: 16e4 });
   if (r.ok === false) return { disponible: false, motivo: r.motivo };
@@ -12948,7 +13095,7 @@ async function generarInformeSesionConClave(p, apiKey, presupuestoMs = 27e4) {
   if (segmentos.length < 5) return { disponible: false, motivo: "La transcripci\xF3n tiene muy poco texto para redactar un informe." };
   let transcripcion = transcripcionParaPrompt(segmentos);
   if (transcripcion.length > MAX_CARACTERES) return { disponible: false, motivo: "La transcripci\xF3n excede el tama\xF1o que se puede procesar en una sola consulta." };
-  const oficial = await resultadoOficial(p.comision, p.fecha);
+  const oficial = await resultadoOficial(p.comision, p.fecha, p.hora, p.camara);
   const candidatos = await modelosGemini(apiKey);
   const errores = [];
   const limite = Date.now() + presupuestoMs;
@@ -13105,7 +13252,7 @@ REGISTRO OFICIAL Y ACTA DE LA SESI\xD3N:
 ${bloqueOficial(p.oficial)}`;
 }
 async function generarInformeDesdeActa(p) {
-  const oficial = await resultadoOficial(p.comision, p.fecha, p.hora);
+  const oficial = await resultadoOficial(p.comision, p.fecha, p.hora, p.camara || "C\xE1mara");
   if (!oficial?.acta || oficial.acta.length < 400) return { disponible: false, motivo: "Esta sesi\xF3n no tiene el acta oficial guardada (la env\xEDa la extensi\xF3n al recorrer las sesiones de la C\xE1mara)." };
   const r = await geminiJSON(promptActa({ comision: p.comision, fecha: p.fecha, tabla: p.tabla || [], boletines: p.boletines || [], oficial }), ESQUEMA, { maxTokens: 24e3, presupuestoMs: 2e5 });
   if (r.ok === false) return { disponible: false, motivo: `No se pudo redactar el informe desde el acta. ${r.motivo}` };
@@ -13275,95 +13422,6 @@ var init_relacionadosService = __esm({
   }
 });
 
-// server/services/usuariosService.ts
-var usuariosService_exports = {};
-__export(usuariosService_exports, {
-  actualizarUsuario: () => actualizarUsuario,
-  cambiarClave: () => cambiarClave,
-  claveSegura: () => claveSegura,
-  claveTemporal: () => claveTemporal,
-  correoValido: () => correoValido,
-  crearUsuario: () => crearUsuario,
-  idUsuario: () => idUsuario,
-  listarUsuarios: () => listarUsuarios,
-  obtenerUsuario: () => obtenerUsuario,
-  restablecerClave: () => restablecerClave,
-  validarIngreso: () => validarIngreso
-});
-import { randomBytes, scryptSync, timingSafeEqual as timingSafeEqual2 } from "crypto";
-function cifrar(clave2) {
-  const sal = randomBytes(16);
-  const h = scryptSync(clave2, sal, 64, { N: 16384, r: 8, p: 1 });
-  return `scrypt$16384$${sal.toString("base64")}$${h.toString("base64")}`;
-}
-function verificar(clave2, guardado) {
-  const [alg, n, sal, h] = String(guardado || "").split("$");
-  if (alg !== "scrypt" || !sal || !h) return false;
-  const esperado = Buffer.from(h, "base64");
-  const calc = scryptSync(clave2, Buffer.from(sal, "base64"), esperado.length, { N: Number(n) || 16384, r: 8, p: 1 });
-  return calc.length === esperado.length && timingSafeEqual2(calc, esperado);
-}
-function claveTemporal() {
-  const abc = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
-  const b = randomBytes(12);
-  return Array.from(b, (x) => abc[x % abc.length]).join("").replace(/(.{4})(?=.)/g, "$1-");
-}
-async function obtenerUsuario(correo) {
-  const d = await leerDoc(`usuarios/${idUsuario(correo)}`).catch(() => null);
-  return d?.correo ? { ...publico(d), hash: String(d.hash || "") } : null;
-}
-async function listarUsuarios() {
-  const filas = await consultar({ from: [{ collectionId: "usuarios" }], select: { fields: ["correo", "nombre", "rol", "activo", "debeCambiar", "creado", "creadoPor", "ultimoIngreso"].map((f) => ({ fieldPath: f })) }, limit: 500 });
-  return filas.map((f) => publico(camposAObjeto(f.datos))).sort((a, b) => a.nombre.localeCompare(b.nombre));
-}
-async function validarIngreso(correo, clave2) {
-  const u = await obtenerUsuario(correo);
-  if (!u || !u.activo || !verificar(clave2, u.hash)) return null;
-  await escribirDoc(`usuarios/${idUsuario(correo)}`, { ultimoIngreso: (/* @__PURE__ */ new Date()).toISOString() }).catch(() => void 0);
-  const { hash, ...resto } = u;
-  return resto;
-}
-async function crearUsuario(datos, creadoPor) {
-  const correo = String(datos.correo || "").trim().toLowerCase();
-  if (!correoValido(correo)) throw new Error("Correo no v\xE1lido.");
-  if (await obtenerUsuario(correo)) throw new Error("Ya existe un usuario con ese correo.");
-  const clave2 = claveTemporal();
-  const usuario = { correo, nombre: String(datos.nombre || "").trim().slice(0, 80), rol: datos.rol === "admin" ? "admin" : "analista", activo: true, debeCambiar: true, creado: (/* @__PURE__ */ new Date()).toISOString(), creadoPor };
-  await escribirDoc(`usuarios/${idUsuario(correo)}`, { ...usuario, hash: cifrar(clave2) });
-  return { usuario, claveTemporal: clave2 };
-}
-async function actualizarUsuario(correo, cambios) {
-  if (!await obtenerUsuario(correo)) throw new Error("Usuario no encontrado.");
-  const c = {};
-  if (typeof cambios.activo === "boolean") c.activo = cambios.activo;
-  if (cambios.rol === "admin" || cambios.rol === "analista") c.rol = cambios.rol;
-  if (typeof cambios.nombre === "string") c.nombre = cambios.nombre.trim().slice(0, 80);
-  if (Object.keys(c).length) await escribirDoc(`usuarios/${idUsuario(correo)}`, c);
-}
-async function restablecerClave(correo) {
-  if (!await obtenerUsuario(correo)) throw new Error("Usuario no encontrado.");
-  const clave2 = claveTemporal();
-  await escribirDoc(`usuarios/${idUsuario(correo)}`, { hash: cifrar(clave2), debeCambiar: true });
-  return clave2;
-}
-async function cambiarClave(correo, actual, nueva) {
-  const u = await obtenerUsuario(correo);
-  if (!u || !verificar(actual, u.hash)) throw new Error("La contrase\xF1a actual no es correcta.");
-  if (!claveSegura(nueva)) throw new Error("La nueva contrase\xF1a debe tener al menos 10 caracteres, con letras y n\xFAmeros.");
-  if (actual === nueva) throw new Error("La nueva contrase\xF1a debe ser distinta de la actual.");
-  await escribirDoc(`usuarios/${idUsuario(correo)}`, { hash: cifrar(nueva), debeCambiar: false });
-}
-var idUsuario, correoValido, claveSegura, publico;
-var init_usuariosService = __esm({
-  "server/services/usuariosService.ts"() {
-    init_firestoreRest();
-    idUsuario = (correo) => String(correo || "").trim().toLowerCase().replace(/[^a-z0-9@._-]/g, "").replace(/[@.]/g, "_");
-    correoValido = (c) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(c || "").trim());
-    claveSegura = (c) => String(c || "").length >= 10 && /[a-zA-Z]/.test(c) && /\d/.test(c);
-    publico = (d) => ({ correo: d.correo, nombre: d.nombre || "", rol: d.rol === "admin" ? "admin" : "analista", activo: d.activo !== false, debeCambiar: !!d.debeCambiar, creado: d.creado || "", creadoPor: d.creadoPor || "", ultimoIngreso: d.ultimoIngreso || void 0 });
-  }
-});
-
 // server/services/fichasProyectoService.ts
 var fichasProyectoService_exports = {};
 __export(fichasProyectoService_exports, {
@@ -13467,8 +13525,8 @@ async function importarFicha(boletin, xml) {
   const previa = await fichaGuardada(b);
   let cambio = false;
   if (previa) {
-    const resumen = (x) => [x.etapa, x.subetapa || "", x.urgencia].join(" \xB7 ");
-    const antes = resumen(previa.proyecto), despues = resumen(p);
+    const resumen2 = (x) => [x.etapa, x.subetapa || "", x.urgencia].join(" \xB7 ");
+    const antes = resumen2(previa.proyecto), despues = resumen2(p);
     if (antes !== despues) {
       cambio = true;
       const fA = faseOficial(previa.proyecto.etapa, previa.proyecto.subetapa), fD = faseOficial(p.etapa, p.subetapa);
@@ -13657,7 +13715,7 @@ async function procesarDocumento(doc) {
   const base = { videoId, comision: ses.comisionNombre, comisionId: ses.comisionId || "", fecha: ses.fecha, tabla, boletines, fuente: "externa", fuenteDetalle: "Transcripci\xF3n externa (Google Drive), no revisada", docDrive: `https://docs.google.com/document/d/${doc.id}`, updatedAt: en };
   await escribirDoc(`analisis_videos_sesion/${videoId}__t`, { ...base, tipo: "transcripcion", completo: true, partes: [{ parte: 0, disponible: true, segmentos: t.segmentos }] });
   const { generarInformeSesionSoloOpenAI: generarInformeSesionSoloOpenAI2 } = await Promise.resolve().then(() => (init_informeSesionService(), informeSesionService_exports));
-  const inf = await generarInformeSesionSoloOpenAI2({ segmentos: t.segmentos, tabla, boletines, comision: ses.comisionNombre, fecha: ses.fecha, parcial: false });
+  const inf = await generarInformeSesionSoloOpenAI2({ segmentos: t.segmentos, tabla, boletines, comision: ses.comisionNombre, fecha: ses.fecha, camara: ses.camara, hora: ses.hora, parcial: false });
   if (inf.disponible === false) {
     const e2 = { estado: "error", detalle: `Transcripci\xF3n guardada, pero el informe no se pudo redactar: ${inf.motivo}`, videoId, sesionId: ses.id, fecha: ses.fecha, comision: ses.comisionNombre, camara: ses.camara, en };
     await guardarEstado(doc.id, e2);
@@ -14162,7 +14220,7 @@ async function enviarUso() {
 init_registroSesionesService();
 
 // server/services/authService.ts
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHmac, timingSafeEqual as timingSafeEqual2 } from "crypto";
 var COOKIE = "lpp_sesion";
 var DURACION_S = 7 * 24 * 3600;
 function authConfigurada() {
@@ -14173,7 +14231,7 @@ var usuarioEsperado = () => (process.env.ADMIN_USUARIO || "admin").trim().toLowe
 function igualSeguro(a, b) {
   const x = createHmac("sha256", "cmp").update(a).digest();
   const y = createHmac("sha256", "cmp").update(b).digest();
-  return timingSafeEqual(x, y);
+  return timingSafeEqual2(x, y);
 }
 var firma = (datos) => createHmac("sha256", process.env.AUTH_SECRET || "").update(datos).digest("base64url");
 function credencialesValidas(usuario, clave2) {
@@ -14209,8 +14267,44 @@ function cerrarSesion(req, res) {
   res.setHeader("Set-Cookie", `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${esSeguro(req) ? "; Secure" : ""}`);
 }
 function sesionActual(req) {
-  return leerToken(cookieDe(req));
+  return req.sesionVigente || leerToken(cookieDe(req));
 }
+var cuentas = /* @__PURE__ */ new Map();
+function olvidarCuenta(usuario) {
+  cuentas.delete(usuario.trim().toLowerCase());
+}
+async function estadoCuenta(usuario) {
+  const c = cuentas.get(usuario);
+  if (c && c.hasta > Date.now()) return c.estado;
+  const { estadoUsuario: estadoUsuario2 } = await Promise.resolve().then(() => (init_usuariosService(), usuariosService_exports));
+  const estado = await estadoUsuario2(usuario);
+  cuentas.set(usuario, { hasta: Date.now() + 2 * 6e4, estado });
+  return estado;
+}
+async function sesionVigente(req, leerCuenta = estadoCuenta) {
+  const s = leerToken(cookieDe(req));
+  if (!s || s.u === usuarioEsperado()) return s;
+  let cuenta;
+  try {
+    cuenta = await leerCuenta(s.u);
+  } catch {
+    return s;
+  }
+  return cuenta?.activo ? { ...s, r: cuenta.rol === "admin" ? "admin" : "analista" } : null;
+}
+var IMPORTACIONES = /* @__PURE__ */ new Set([
+  "/comision/proyectos/importar",
+  "/proyectos/fichas/importar",
+  "/camara/citaciones/importar",
+  "/camara/resultados/importar",
+  "/camara/sesion/importar",
+  "/camara/documentos/importar",
+  "/camara/actas/importar",
+  "/senado/citaciones/importar",
+  "/senado/sesiones/importar",
+  "/senado/sesiones/detalle/importar",
+  "/senado/sala/importar"
+]);
 function rutaPublica(metodo, ruta) {
   if (ruta.startsWith("/auth/")) return true;
   if (ruta === "/registro-sesiones/sincronizar") return true;
@@ -14219,13 +14313,17 @@ function rutaPublica(metodo, ruta) {
   if (ruta === "/proyectos/fichas/pendientes") return true;
   if (ruta === "/comisiones/tramitacion-ids") return true;
   if (ruta === "/transcripcion/automatica/paso") return true;
-  if (metodo === "POST" && /\/importar$/.test(ruta)) return true;
+  if (metodo === "POST" && IMPORTACIONES.has(ruta)) return true;
   if (metodo === "POST" && ruta === "/transcripcion/automatica/extension") return true;
   return false;
 }
-function exigirSesion(req, res, next) {
+async function exigirSesion(req, res, next) {
   if (req.method === "OPTIONS" || rutaPublica(req.method, req.path)) return next();
-  if (sesionActual(req)) return next();
+  const s = await sesionVigente(req).catch(() => null);
+  if (s) {
+    req.sesionVigente = s;
+    return next();
+  }
   const conf = authConfigurada();
   return res.status(401).json({ error: conf.ok ? "Debe ingresar a la aplicaci\xF3n." : `Ingreso no configurado en el servidor (falta ${conf.falta.join(", ")}).`, ingreso: true });
 }
@@ -14250,6 +14348,8 @@ init_informeSesionService();
 // server/services/transcripcionAutomaticaService.ts
 init_firestoreRest();
 init_registroSesionesService();
+init_conservarDatos();
+init_geminiClaves();
 init_youtubeService();
 init_informeSesionService();
 init_senadoService();
@@ -14261,6 +14361,7 @@ init_registroSesionesService();
 
 // server/services/salaService.ts
 init_cacheService();
+init_conservarDatos();
 init_boletines();
 
 // src/utils/sala.ts
@@ -14503,14 +14604,33 @@ async function guardarSesionesSala(sesiones) {
     const qs = new URLSearchParams({ pageSize: "300", key, ...pageToken ? { pageToken } : {} });
     qs.append("mask.fieldPaths", "h");
     const r = await fetch(`${base}/${COLECCION2}?${qs}`, { signal: AbortSignal.timeout(15e3) });
-    if (!r.ok) break;
+    if (!r.ok) throw new Error(`No se pudieron leer las sesiones de Sala guardadas (HTTP ${r.status}).`);
     const d = await r.json();
     for (const doc of d.documents || []) previas.set(String(doc.name).split("/").pop() || "", doc.fields?.h?.stringValue || "");
     pageToken = d.nextPageToken || "";
     if (!pageToken) break;
   }
+  const cambiadas = sesiones.filter((s) => previas.has(s.id) && previas.get(s.id) !== huella2(s));
+  const guardadas = /* @__PURE__ */ new Map();
+  for (let i = 0; i < cambiadas.length; i += 100) {
+    const r = await fetch(`${base}:batchGet?key=${key}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ documents: cambiadas.slice(i, i + 100).map((s) => `projects/${proy}/databases/(default)/documents/${COLECCION2}/${s.id}`) }),
+      signal: AbortSignal.timeout(2e4)
+    });
+    if (!r.ok) throw new Error(`No se pudieron leer las sesiones de Sala guardadas (HTTP ${r.status}).`);
+    for (const x of await r.json()) {
+      if (!x.found) continue;
+      try {
+        guardadas.set(String(x.found.name).split("/").pop() || "", JSON.parse(x.found.fields?.datos?.stringValue || "null"));
+      } catch {
+      }
+    }
+  }
   const ahora = (/* @__PURE__ */ new Date()).toISOString();
-  const writes = sesiones.flatMap((s) => {
+  const writes = sesiones.flatMap((nueva) => {
+    const s = completarCon(nueva, guardadas.get(nueva.id));
     const h = huella2(s);
     if (previas.get(s.id) === h) return [];
     return [{
@@ -14826,14 +14946,32 @@ var isoDe = (f) => {
   return d ? `${d[3]}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}` : "";
 };
 var dias = (a, b) => Math.round(((/* @__PURE__ */ new Date(`${b}T12:00:00Z`)).getTime() - (/* @__PURE__ */ new Date(`${a}T12:00:00Z`)).getTime()) / 864e5);
-var conTiempo = (p, ms, def) => Promise.race([p.catch(() => def), new Promise((r) => setTimeout(() => r(def), ms))]);
+var conTiempo = (p, ms, def, alFallar) => new Promise((ok) => {
+  const reloj = setTimeout(() => {
+    alFallar?.();
+    ok(def);
+  }, ms);
+  p.then((v) => {
+    clearTimeout(reloj);
+    ok(v);
+  }, () => {
+    clearTimeout(reloj);
+    alFallar?.();
+    ok(def);
+  });
+});
 var mismaComision2 = (a, b) => {
   const x = normComision(a), y = normComision(b);
   return !!x && !!y && (x === y || x.includes(y) || y.includes(x));
 };
+var camaraDe = (t) => /senado/i.test(t) ? "Senado" : /c[aá]mara|diputad/i.test(t) ? "C\xE1mara" : "";
+function mismaComisionYCamara(c, nombre, camara) {
+  const a = camaraDe(c.camara || ""), b = camaraDe(camara || "");
+  return mismaComision2(c.nombre, nombre) && (!a || !b || a === b);
+}
 async function informesDeSesion(b) {
   const filas = await consultar({ from: [{ collectionId: "analisis_videos_sesion" }], where: { fieldFilter: { field: { fieldPath: "boletines" }, op: "ARRAY_CONTAINS", value: { stringValue: b } } } });
-  return filas.map((f) => camposAObjeto(f.datos)).filter((d) => d.tipo === "informe" && d.informe).map((d) => ({ videoId: String(d.videoId), fecha: isoDe(d.fecha), comision: String(d.comision || ""), inf: normalizarInforme(d.informe) }));
+  return filas.map((f) => camposAObjeto(f.datos)).filter((d) => d.tipo === "informe" && d.informe).map((d) => ({ camara: d.camara || (/^senado-/.test(d.comisionId || "") ? "Senado" : /^cd-/.test(d.comisionId || "") ? "C\xE1mara" : ""), videoId: String(d.videoId), fecha: isoDe(d.fecha), comision: String(d.comision || ""), inf: normalizarInforme(d.informe) }));
 }
 async function textoInformeOficial(url) {
   const texto = await conTiempo(fetchTextoInformeDocx(url), 4e4, null);
@@ -14859,27 +14997,39 @@ function nombreEnTexto(nombre, corpus) {
 async function construirHistorial(boletin, opciones = {}) {
   const b = normalizarBoletin(boletin);
   if (!b.includes("-")) return { disponible: false, motivo: "N\xFAmero de bolet\xEDn no v\xE1lido.", boletin: b, comisiones: [], sala: [] };
+  const fallidas = [];
+  const falla = (nombre) => () => {
+    fallidas.push(nombre);
+  };
   const [registro, informes, sala, discusion, actas, presentaciones] = await Promise.all([
-    conTiempo(sesionesRegistradasDeBoletin(b), 15e3, []),
-    conTiempo(informesDeSesion(b), 15e3, []),
-    conTiempo(sesionesSalaDeBoletin(b), 1e4, []),
-    conTiempo(discusionDeProyecto(b), 25e3, { disponible: false, informes: [] }),
-    conTiempo(actasDeBoletin(b), 12e3, []),
-    conTiempo(Promise.all([presentacionesDeBoletin(b), documentosCamaraDeBoletin(b)]).then(([sen, cam]) => [...sen, ...cam.map((d) => ({ ...d, organizacion: d.tipo && !/presentaci/i.test(d.tipo) ? d.tipo : "", autor: "" }))]), 1e4, [])
+    conTiempo(sesionesRegistradasDeBoletin(b), 15e3, [], falla("registro de sesiones")),
+    conTiempo(informesDeSesion(b), 15e3, [], falla("informes de sesi\xF3n")),
+    conTiempo(sesionesSalaDeBoletin(b), 1e4, [], falla("Sala")),
+    conTiempo(discusionDeProyecto(b), 25e3, { disponible: false, informes: [] }, falla("informes oficiales")),
+    conTiempo(actasDeBoletin(b), 12e3, [], falla("actas")),
+    conTiempo(Promise.all([presentacionesDeBoletin(b), documentosCamaraDeBoletin(b)]).then(([sen, cam]) => [...sen, ...cam.map((d) => ({ ...d, organizacion: d.tipo && !/presentaci/i.test(d.tipo) ? d.tipo : "", autor: "" }))]), 1e4, [], falla("presentaciones"))
   ]);
   const informesOficiales = (discusion?.informes || []).map((i) => ({ titulo: i.titulo, url: i.url, fecha: i.fecha }));
   const firma2 = [
-    "v7",
+    "v8",
     registro.map((s) => `${s.id}:${s.resultado ? 1 : 0}`).sort().join(","),
     informes.map((i) => `${i.videoId}:${i.inf.generado || ""}`).sort().join(","),
     informesOficiales.map((i) => i.url).sort().join(","),
     actas.map((a) => a.sesionId).sort().join(","),
     presentaciones.map((p) => `${p.url.slice(-12)}:${p.texto ? 1 : 0}`).sort().join(",")
   ].join("|");
-  const guardado = await leerDoc(`historial_proyectos/${b}`).catch(() => null);
+  const guardado = await leerDoc(`historial_proyectos/${b}`).catch(() => {
+    fallidas.push("historial guardado");
+    return null;
+  });
   const prev = guardado?.historial;
   if (prev && prev.firma === firma2 && !opciones.forzar) return prev;
   if (opciones.soloGuardado) return prev ? { ...prev, desactualizado: true } : { disponible: false, motivo: "pendiente", boletin: b, comisiones: [], sala: [] };
+  if (/No se encontró el proyecto/.test(discusion?.motivo || "") && prev?.comisiones?.some((c) => c.informeOficial)) fallidas.push("informes oficiales");
+  const incompleto = (motivos) => ({ ...prev, desactualizado: true, aviso: `No se pudo actualizar ahora (${motivos.join("; ")}). Se muestra la versi\xF3n guardada.` });
+  if (prev?.disponible && fallidas.length) return incompleto(fallidas);
+  const intento = guardado?.historialIntento;
+  if (prev?.disponible && !opciones.forzar && intento?.firma === firma2 && Date.now() - Date.parse(intento.en) < 6 * 3600 * 1e3) return incompleto(["la lectura con IA fall\xF3 hace poco"]);
   const H = hoy();
   const bNum = b.split("-")[0].replace(/\D/g, "");
   const deOtroProyecto = (t) => {
@@ -14888,10 +15038,11 @@ async function construirHistorial(boletin, opciones = {}) {
   };
   const comisiones = [];
   const obtener = (nombre, camara) => {
-    let c = comisiones.find((x) => mismaComision2(x.nombre, nombre));
+    let c = comisiones.find((x) => mismaComisionYCamara(x, nombre, camara));
     if (!c) {
+      const base = normComision(nombre).replace(/ /g, "-") || `c${comisiones.length}`;
       c = {
-        clave: normComision(nombre).replace(/ /g, "-") || `c${comisiones.length}`,
+        clave: comisiones.some((x) => x.clave === base) ? `${base}-${camaraDe(camara).toLowerCase() || comisiones.length}` : base,
         nombre,
         camara,
         desde: null,
@@ -14920,6 +15071,10 @@ async function construirHistorial(boletin, opciones = {}) {
       continue;
     }
     c.estadistica.sesionesCitadas++;
+    if (s.fracasada) {
+      c.estadistica.sesionesSinTratar++;
+      continue;
+    }
     if (/no alcanz|no se trat|no fue tratad|quedó pendiente para/i.test(String(s.resultado || ""))) c.estadistica.sesionesSinTratar++;
     c.desde = !c.desde || s.fecha < c.desde ? s.fecha : c.desde;
     c.hasta = !c.hasta || s.fecha > c.hasta ? s.fecha : c.hasta;
@@ -14946,7 +15101,7 @@ async function construirHistorial(boletin, opciones = {}) {
     let puntos = i.inf.puntos.filter((p) => p.boletines.includes(b));
     if (puntos.length === 0 && i.inf.puntos.length === 1) puntos = i.inf.puntos;
     if (puntos.length === 0 || !i.fecha) continue;
-    const c = obtener(i.comision || "Comisi\xF3n no informada", "");
+    const c = obtener(i.comision || "Comisi\xF3n no informada", i.camara);
     c.estadistica.sesionesConInforme++;
     if (!c.desde || i.fecha < c.desde) c.desde = i.fecha;
     if (!c.hasta || i.fecha > c.hasta) c.hasta = i.fecha;
@@ -15011,7 +15166,7 @@ async function construirHistorial(boletin, opciones = {}) {
     c.estadistica.minutosPorCategoria = Object.fromEntries(Object.entries(minutosPorCat[c.clave] || {}).map(([k, v]) => [k, Math.round(v)]));
     c.estadistica.oradores = c.estadistica.oradores.map((o) => ({ ...o, minutos: Math.round(o.minutos) })).sort((x, y) => y.minutos - x.minutos).slice(0, 12);
     c.estadistica.minutosPorSesion.sort((x, y) => x.fecha.localeCompare(y.fecha));
-    c.informeOficial = informesOficiales.find((i) => normComision(i.titulo).includes(normComision(c.nombre)) || mismaComision2(i.titulo, c.nombre)) || null;
+    c.informeOficial = informesOficiales.find((i) => (normComision(i.titulo).includes(normComision(c.nombre)) || mismaComision2(i.titulo, c.nombre)) && (!camaraDe(i.titulo) || !camaraDe(c.camara) || camaraDe(i.titulo) === camaraDe(c.camara))) || null;
     const vistos = /* @__PURE__ */ new Set();
     c.acuerdos = c.acuerdos.filter((a) => {
       const k = `${a.fecha}|${a.texto.toLowerCase().slice(0, 80)}`;
@@ -15059,10 +15214,10 @@ async function construirHistorial(boletin, opciones = {}) {
   const motivosIA = [];
   let objetivoOficial = "";
   await Promise.all(comisiones.filter((c) => c.estadistica.sesionesConInforme > 0 || c.informeOficial || (c.actas || []).length || (c.presentaciones || []).length).map(async (c) => {
-    const presCom = presentaciones.filter((p) => p.comision && mismaComision2(p.comision, c.nombre) && p.texto).slice(-8);
+    const presCom = presentaciones.filter((p) => p.comision && mismaComisionYCamara(c, p.comision, p.comisionPrmId ? "C\xE1mara" : "Senado") && p.texto).slice(-8);
     const textoPres = presCom.map((p) => `### Presentaci\xF3n "${p.titulo}"${p.organizacion ? ` (${p.organizacion})` : ""}${p.autor ? `, de ${p.autor}` : ""}, sesi\xF3n del ${p.fecha}
 ${String(p.texto).slice(0, 4e3)}`).join("\n\n").slice(0, 3e4);
-    const actasCom = actas.filter((a) => mismaComision2(a.comision, c.nombre)).slice(-8);
+    const actasCom = actas.filter((a) => mismaComisionYCamara(c, a.comision, "C\xE1mara")).slice(-8);
     const textoActas = actasCom.map((a) => [
       a.texto ? `### Acta de la sesi\xF3n ${a.numero ? `N\xB0 ${a.numero} ` : ""}del ${a.fecha}
 ${tramoDeBoletin(a.texto, b, 12e3)}` : "",
@@ -15070,8 +15225,15 @@ ${tramoDeBoletin(a.texto, b, 12e3)}` : "",
 ${tramoDeBoletin(a.cuenta, b, 3e3)}` : ""
     ].filter(Boolean).join("\n")).join("\n\n").slice(0, 6e4);
     const oficial = c.informeOficial ? await textoInformeOficial(c.informeOficial.url) : { texto: "" };
-    if (c.informeOficial && !oficial.texto) motivosIA.push(`${c.nombre}: ${oficial.motivo}`);
-    const ses = informes.filter((i) => mismaComision2(i.comision, c.nombre));
+    if (c.informeOficial) {
+      c.informeLeido = !!oficial.texto;
+      const antes = prev?.comisiones?.find((x) => x.informeOficial?.url === c.informeOficial.url);
+      if (!oficial.texto && (antes?.informeLeido ?? (antes && !!prev?.objetivoOficial))) {
+        motivosIA.push(`${c.nombre}: ${oficial.motivo}`);
+        return;
+      }
+    }
+    const ses = informes.filter((i) => mismaComisionYCamara(c, i.comision, i.camara));
     const textoSes = ses.map((i) => {
       const pts = i.inf.puntos.filter((p) => p.boletines.includes(b) || i.inf.puntos.length === 1);
       return `### Sesi\xF3n ${i.fecha}
@@ -15194,7 +15356,18 @@ ${c.temas.map((t) => `- ${t.tema} (${t.estado}; ${t.fechas.join(", ")}): ${t.det
       historial.hilo = (r.datos?.hilo || []).map((h) => ({ tema: txt(h?.tema), pasos: (h?.pasos || []).map((p) => ({ comision: txt(p?.comision), fecha: txt(p?.fecha), estado: txt(p?.estado) })).filter((p) => nombres.some((n) => mismaComision2(n, p.comision))) })).filter((h) => h.tema && h.pasos.length >= 2);
     }
   }
-  await escribirDoc(`historial_proyectos/${b}`, { boletinId: b, historial, updatedAt: (/* @__PURE__ */ new Date()).toISOString() }).catch(() => void 0);
+  const ahora = (/* @__PURE__ */ new Date()).toISOString();
+  if (fallidas.length || motivosIA.length) {
+    const intentoNuevo = { firma: firma2, en: ahora };
+    if (prev?.disponible && prev.firma !== "incompleto") {
+      await escribirDoc(`historial_proyectos/${b}`, { historialIntento: intentoNuevo }).catch(() => void 0);
+      return incompleto([...fallidas, ...motivosIA]);
+    }
+    historial.firma = "incompleto";
+    if (!fallidas.includes("historial guardado")) await escribirDoc(`historial_proyectos/${b}`, { boletinId: b, historial, historialIntento: intentoNuevo, updatedAt: ahora }).catch(() => void 0);
+    return historial;
+  }
+  await escribirDoc(`historial_proyectos/${b}`, { boletinId: b, historial, historialIntento: {}, updatedAt: ahora }).catch(() => void 0);
   return historial;
 }
 
@@ -15232,7 +15405,7 @@ async function contadorDia() {
   return { ruta, tramos: Number(d?.tramos) || 0 };
 }
 async function leerTranscripcion(videoId) {
-  const d = await leerDoc(`${VIDEOS}/${videoId}__t`).catch(() => null);
+  const d = await leerDoc(`${VIDEOS}/${videoId}__t`);
   return { partes: Array.isArray(d?.partes) ? d.partes : [], completo: !!d?.completo, boletines: Array.isArray(d?.boletines) ? d.boletines : [] };
 }
 async function guardarTrabajo(t, cambios) {
@@ -15254,7 +15427,7 @@ async function siguienteSesion() {
       limit: 100
     });
     if (filas.length === 0) return null;
-    const sesiones = unirSesionesLeidas(filas.map((f) => combinarSesion(f.id, f.datos))).filter((s) => s.camara && s.comisionNombre).sort((a, b) => b.fecha.localeCompare(a.fecha) || String(b.hora || "").localeCompare(String(a.hora || "")));
+    const sesiones = unirSesionesLeidas(filas.map((f) => combinarSesion(f.id, f.datos))).filter((s) => !s.fracasada && s.camara && s.comisionNombre).sort((a, b) => b.fecha.localeCompare(a.fecha) || String(b.hora || "").localeCompare(String(a.hora || "")));
     const r = await fetch(`${base}:batchGet?key=${key}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -15311,7 +15484,7 @@ async function idsEnCola(ids) {
 async function siguienteSesionDeComision(comisionId) {
   const ayer = sumarDias2(hoyChileISO(), -1);
   const filas = await consultar({ from: [{ collectionId: "registro_sesiones" }], where: { fieldFilter: { field: { fieldPath: "comisionId" }, op: "EQUAL", value: { stringValue: comisionId } } }, limit: 500 }).catch(() => []);
-  const sesiones = unirSesionesLeidas(filas.map((f) => combinarSesion(f.id, f.datos))).filter((x) => x.camara && x.comisionNombre && x.fecha >= INICIO_PERIODO && x.fecha <= ayer).sort((a, b) => b.fecha.localeCompare(a.fecha) || String(b.hora || "").localeCompare(String(a.hora || "")));
+  const sesiones = unirSesionesLeidas(filas.map((f) => combinarSesion(f.id, f.datos))).filter((x) => !x.fracasada && x.camara && x.comisionNombre && x.fecha >= INICIO_PERIODO && x.fecha <= ayer).sort((a, b) => b.fecha.localeCompare(a.fecha) || String(b.hora || "").localeCompare(String(a.hora || "")));
   if (!sesiones.length) return null;
   const enCola = await idsEnCola(sesiones.map((x) => x.id));
   return sesiones.find((x) => !enCola.has(x.id)) || null;
@@ -15323,17 +15496,25 @@ async function trabajoEnEstado(estado) {
 async function buscarVideo(t) {
   const camaraYT = /senado/i.test(t.camara) ? "senado" : "diputados";
   const videos = await buscarVideosSesion(t.comision, t.fecha, camaraYT);
-  const v = videos.find((x) => tituloConFecha(x.title, t.fecha));
+  const usados = /* @__PURE__ */ new Set();
+  for (const x of videos.filter((y) => tituloConFecha(y.title, t.fecha))) {
+    const filas = await consultar({ from: [{ collectionId: COLA }], where: { fieldFilter: { field: { fieldPath: "videoId" }, op: "EQUAL", value: { stringValue: x.id } } }, limit: 5 });
+    if (filas.some((f) => f.id !== t.id)) usados.add(x.id);
+  }
+  const v = elegirVideo(videos, (titulo) => tituloConFecha(titulo, t.fecha), usados);
   if (!v) return null;
-  const det = (await detallesVideos([v.id]).catch(() => ({})))[v.id];
-  const duracion = det?.segundos ?? v.segundos ?? null;
-  await guardarTrabajo(t, { videoId: v.id, titulo: v.title, duracion, total: duracion ? Math.max(1, Math.ceil(duracion / SEGUNDOS_POR_PARTE_TRANSCRIPCION)) : 1, estado: "transcribiendo", intentos: 0, error: "" });
+  const det = (await detallesVideos([v.id]))[v.id];
+  const duracion = det?.segundos || v.segundos || null;
+  if (!duracion) return null;
+  await guardarTrabajo(t, { videoId: v.id, titulo: v.title, duracion, total: Math.max(1, Math.ceil(duracion / SEGUNDOS_POR_PARTE_TRANSCRIPCION)), estado: "transcribiendo", intentos: 0, error: "" });
   return v.id;
 }
 var esSinCredito = (m) => /HTTP 402|prepayment credits are depleted/i.test(String(m || ""));
 var PAUSA_SIN_CREDITO_MS = 6 * 60 * 60 * 1e3;
+var PAUSA_CUOTA_MS = 60 * 60 * 1e3;
+var esPausa = (m) => esSinCredito(m) || esAgotamiento(m);
 async function pausarPorCredito(motivo) {
-  await escribirDoc(`${COLA}/_control`, { sinCreditoHasta: new Date(Date.now() + PAUSA_SIN_CREDITO_MS).toISOString(), sinCreditoMotivo: motivo.slice(0, 300) }).catch(() => void 0);
+  await escribirDoc(`${COLA}/_control`, { sinCreditoHasta: new Date(Date.now() + (esSinCredito(motivo) ? PAUSA_SIN_CREDITO_MS : PAUSA_CUOTA_MS)).toISOString(), sinCreditoMotivo: motivo.slice(0, 300) }).catch(() => void 0);
 }
 var SinCredito = class extends Error {
 };
@@ -15342,7 +15523,7 @@ async function recuperarErroresPorCredito() {
   let n = 0;
   for (const f of filas) {
     const t = { id: f.id, ...camposAObjeto(f.datos) };
-    if (!esSinCredito(t.error) || !t.videoId) continue;
+    if (!esPausa(t.error) || !t.videoId) continue;
     await guardarTrabajo(t, { estado: "transcribiendo", intentos: 0, error: "" });
     n++;
   }
@@ -15351,6 +15532,15 @@ async function recuperarErroresPorCredito() {
 async function avanzarTranscripcion(t, limite) {
   const previa = await leerTranscripcion(t.videoId);
   const partes = previa.partes.filter((p) => p?.disponible);
+  if (!t.duracion) {
+    const seg = (await detallesVideos([t.videoId]))[t.videoId]?.segundos;
+    if (!seg) {
+      const intentos2 = (t.intentos || 0) + 1;
+      await guardarTrabajo(t, { intentos: intentos2, error: "YouTube no informa la duraci\xF3n del video.", estado: intentos2 >= 3 ? "error" : "transcribiendo" });
+      return "YouTube no informa la duraci\xF3n del video: no se transcribe a medias.";
+    }
+    await guardarTrabajo(t, { duracion: seg, total: Math.max(1, Math.ceil(seg / SEGUNDOS_POR_PARTE_TRANSCRIPCION)) });
+  }
   const total = t.total || 1;
   let hechos = 0;
   for (let parte = 0; parte < total; parte++) {
@@ -15359,7 +15549,7 @@ async function avanzarTranscripcion(t, limite) {
     const cont = await contadorDia();
     if (cont.tramos >= configuracionAuto().maxTramosDia) return `Tope diario alcanzado (${cont.tramos} tramos).`;
     const r = await transcribirParteVideo({ videoId: t.videoId, parte, duracion: t.duracion ?? void 0, comision: t.comision, fecha: t.fecha, materia: t.tabla.join(" ") });
-    if (!r.disponible && esSinCredito(r.motivo)) {
+    if (!r.disponible && esPausa(r.motivo)) {
       await guardarTrabajo(t, { error: r.motivo || "" });
       await pausarPorCredito(r.motivo || "");
       throw new SinCredito(r.motivo || "Gemini sin saldo");
@@ -15402,10 +15592,10 @@ async function avanzarTranscripcion(t, limite) {
 async function redactarInforme(t) {
   const previa = await leerTranscripcion(t.videoId);
   const segmentos = previa.partes.filter((p) => p?.disponible).flatMap((p) => p.segmentos || []);
-  const r = await generarInformeSesion({ segmentos, tabla: t.tabla, boletines: t.boletines, comision: t.comision, fecha: t.fecha, parcial: !previa.completo });
+  const r = await generarInformeSesion({ segmentos, tabla: t.tabla, boletines: t.boletines, comision: t.comision, fecha: t.fecha, camara: t.camara, hora: t.hora, parcial: !previa.completo });
   if (r.disponible === false) {
     const motivo = r.motivo;
-    if (esSinCredito(motivo)) {
+    if (esPausa(motivo)) {
       await guardarTrabajo(t, { error: motivo });
       await pausarPorCredito(motivo);
       throw new SinCredito(motivo);
@@ -15476,7 +15666,7 @@ async function leerControl() {
 async function fijarControl(cambios) {
   await escribirDoc(`${COLA}/_control`, cambios);
 }
-var SIN_TRABAJO = /* @__PURE__ */ new Set(["nada", "tope", "inactiva", "sin_youtube", "ocupado", "sin_credito", "cuota"]);
+var SIN_TRABAJO = /* @__PURE__ */ new Set(["nada", "tope", "inactiva", "sin_youtube", "ocupado", "sin_credito", "cuota", "error_busqueda"]);
 async function siguientePaso(base) {
   const secreto = String(process.env.CRON_SECRET || "").trim();
   if (!secreto || !base) return;
@@ -15489,7 +15679,7 @@ async function pasoEncadenado(baseRespaldo) {
   const fondo = !!r.historial || Number(r.presentaciones || 0) > 0 && !senadoSaturado;
   if (!control.activa || !r.ok || SIN_TRABAJO.has(r.accion) && !(fondo && r.accion !== "ocupado" && r.accion !== "inactiva")) return;
   await new Promise((res) => setTimeout(res, 5e3));
-  await siguientePaso(control.base || baseRespaldo || "");
+  await siguientePaso(baseRespaldo || "");
 }
 async function pasoTranscripcionAutomatica() {
   const bloqueo = await leerDoc(`${COLA}/_bloqueo`).catch(() => null);
@@ -15507,7 +15697,7 @@ async function pasoConBloqueo() {
   const fichas = await Promise.race([precargarFichas(1).catch(() => []), new Promise((r2) => setTimeout(() => r2([]), 6e4))]);
   const r = await pasoTranscripcion();
   let historial;
-  if (["sin_video", "nada", "tope", "ya_transcrita", "inactiva", "sin_youtube", "sin_credito"].includes(r.accion)) {
+  if (["error_busqueda", "sin_video", "nada", "tope", "ya_transcrita", "inactiva", "sin_youtube", "sin_credito"].includes(r.accion)) {
     const pend = await leerDoc(`${COLA}/_historial_pendiente`).catch(() => null);
     const lista3 = pend?.boletines || [];
     if (lista3.length) {
@@ -15517,7 +15707,7 @@ async function pasoConBloqueo() {
     }
   }
   let camaraOpendata;
-  const LIBRES = ["sin_video", "nada", "tope", "ya_transcrita", "inactiva", "sin_youtube", "sin_credito"];
+  const LIBRES = ["error_busqueda", "sin_video", "nada", "tope", "ya_transcrita", "inactiva", "sin_youtube", "sin_credito"];
   if (!historial && LIBRES.includes(r.accion)) {
     const od = await leerDoc("registro_indice/opendata_camara").catch(() => null);
     const vieja = !od?.ultima || Date.now() - Date.parse(od.ultima) > 20 * 3600 * 1e3 || !(Number(od?.sesiones || 0) > 0);
@@ -15530,18 +15720,18 @@ async function pasoConBloqueo() {
     }
   }
   let presentaciones = 0;
-  if (!historial && !camaraOpendata && ["sin_video", "nada", "tope", "ya_transcrita", "inactiva", "sin_youtube", "sin_credito"].includes(r.accion)) presentaciones = await procesarPresentacionesPendientes(5, 9e4).catch(() => 0);
+  if (!historial && !camaraOpendata && ["error_busqueda", "sin_video", "nada", "tope", "ya_transcrita", "inactiva", "sin_youtube", "sin_credito"].includes(r.accion)) presentaciones = await procesarPresentacionesPendientes(5, 9e4).catch(() => 0);
   return { ...r, fichas, ...historial ? { historial } : {}, ...presentaciones ? { presentaciones } : {}, ...camaraOpendata ? { camaraOpendata } : {} };
 }
 async function pasoTranscripcion() {
   const ctrl = await leerDoc(`${COLA}/_control`).catch(() => null);
   if (ctrl?.sinCreditoHasta && Date.parse(ctrl.sinCreditoHasta) > Date.now()) {
-    return { ok: true, accion: "sin_credito", detalle: `Gemini sin saldo (prepago agotado). Se reintenta autom\xE1ticamente despu\xE9s de ${new Date(ctrl.sinCreditoHasta).toLocaleTimeString("es-CL", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit" })}. Recarga el saldo en Google AI Studio.` };
+    return { ok: true, accion: "sin_credito", detalle: `${esSinCredito(ctrl.sinCreditoMotivo) || !ctrl.sinCreditoMotivo ? "Gemini sin saldo (prepago agotado)" : "Gemini agot\xF3 su cuota por ahora"}. Se reintenta autom\xE1ticamente despu\xE9s de ${new Date(ctrl.sinCreditoHasta).toLocaleTimeString("es-CL", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit" })}.${esSinCredito(ctrl.sinCreditoMotivo) || !ctrl.sinCreditoMotivo ? " Recarga el saldo en Google AI Studio." : ""}` };
   }
   try {
     return await pasoTranscripcionConCredito(ctrl);
   } catch (e) {
-    if (e instanceof SinCredito) return { ok: true, accion: "sin_credito", detalle: "Gemini sin saldo (prepago agotado). Pausado 6 horas; la sesi\xF3n no pierde intentos. Recarga el saldo en Google AI Studio." };
+    if (e instanceof SinCredito) return { ok: true, accion: "sin_credito", detalle: esSinCredito(e.message) ? "Gemini sin saldo (prepago agotado). Pausado 6 horas; la sesi\xF3n no pierde intentos. Recarga el saldo en Google AI Studio." : "Gemini agot\xF3 su cuota por ahora. Pausado 1 hora; la sesi\xF3n no pierde intentos." };
     throw e;
   }
 }
@@ -15574,7 +15764,7 @@ async function pasoTranscripcionConCredito(ctrl) {
   }
   const cont = await contadorDia();
   if (cont.tramos >= conf.maxTramosDia) return { ok: true, accion: "tope", detalle: `Tope diario alcanzado (${cont.tramos} de ${conf.maxTramosDia} tramos). Sigue ma\xF1ana.` };
-  t = nueva ? null : await trabajoParaReintentar();
+  t = nueva ? null : await trabajoEnEstado("buscando_video") || await trabajoParaReintentar();
   if (!t) {
     const s = nueva || await siguienteSesion();
     if (!s) return { ok: true, accion: "nada", detalle: `No quedan sesiones por transcribir desde ${conf.desde}.` };
@@ -15589,12 +15779,16 @@ async function pasoTranscripcionConCredito(ctrl) {
       boletines: s.boletines,
       tabla: s.puntos.map((p) => p.texto).filter(Boolean)
     };
-    await guardarTrabajo(t, {});
   }
-  const videoId = await buscarVideo(t).catch(() => null);
+  let videoId;
+  try {
+    videoId = await buscarVideo(t);
+  } catch (e) {
+    return { ok: true, accion: "error_busqueda", sesion: `${t.comision} ${t.fecha}`, detalle: `No se pudo buscar el video: ${e?.message || e}. Se reintentar\xE1.` };
+  }
   if (!videoId) {
     const reciente = t.fecha >= sumarDias2(hoyChileISO(), -10);
-    await guardarTrabajo(t, { estado: "sin_video", reintentarDesde: reciente ? sumarDias2(hoyChileISO(), 2) : "", error: "No se encontr\xF3 en el canal oficial un video con la fecha de la sesi\xF3n." });
+    await guardarTrabajo(t, { estado: "sin_video", reintentarDesde: reciente ? sumarDias2(hoyChileISO(), 2) : "", error: "No se encontr\xF3 en el canal oficial un video disponible con la fecha de la sesi\xF3n." });
     return { ok: true, accion: "sin_video", sesion: `${t.comision} ${t.fecha}`, detalle: "Sin video con esa fecha en el canal oficial." };
   }
   const previa = await leerTranscripcion(videoId);
@@ -15765,7 +15959,7 @@ init_actasCamaraService();
 init_senadoService();
 
 // server/services/resumenSesionService.ts
-var vacio = (s) => {
+var vacio2 = (s) => {
   const t = String(s ?? "").replace(/\s+/g, " ").trim();
   return !t || /^(null|undefined|n\/?a|-+)$/i.test(t) ? null : t;
 };
@@ -15789,12 +15983,12 @@ function construirResumenSesion(det) {
     return { disponible: false, motivo: det?.motivo || "Detalle de la sesi\xF3n no disponible.", url: det?.url, asistentes: [], invitados: [], boletines: [], puntos: [], presentaciones: [], fuente };
   }
   const puntos = (det.puntos || []).map((p) => {
-    const acu = vacio(p.acuerdos);
+    const acu = vacio2(p.acuerdos);
     return {
-      numero: vacio(p.numero) || "",
-      boletin: vacio(p.boletin),
-      tema: vacio(p.tema) || "Tema no informado",
-      aspectos: vacio(p.aspectos),
+      numero: vacio2(p.numero) || "",
+      boletin: vacio2(p.boletin),
+      tema: vacio2(p.tema) || "Tema no informado",
+      aspectos: vacio2(p.aspectos),
       acuerdos: acu && !/^pendiente\.?$/i.test(acu) ? acu : null,
       invitados: unicos2(lista(p.invitados)),
       asistentes: unicos2(lista(p.asistentes))
@@ -15810,7 +16004,7 @@ function construirResumenSesion(det) {
     disponible: true,
     url: det.url,
     fuente,
-    encabezado: { comision: vacio(det.comision), fecha: vacio(det.fecha), inicio: vacio(det.inicio), termino: vacio(det.termino), duracionMin, lugar: vacio(det.lugar) },
+    encabezado: { comision: vacio2(det.comision), fecha: vacio2(det.fecha), inicio: vacio2(det.inicio), termino: vacio2(det.termino), duracionMin, lugar: vacio2(det.lugar) },
     asistentes,
     invitados,
     boletines,
@@ -16114,6 +16308,9 @@ function compareSesionesDesc(a, b) {
   if (!da && db) return 1;
   return (b.id || "").localeCompare(a.id || "");
 }
+function proximaSesionDe(sesiones) {
+  return sesiones.filter((s) => parseFechaSesion(s.fecha) && !isSessionDatePassed(s.fecha)).sort(compareSesionesDesc).pop();
+}
 function riquezaSesion(s) {
   let score = 0;
   if (s.completada) score += 4;
@@ -16344,8 +16541,8 @@ N\xB0 del IF | a qu\xE9 corresponde, breve | efecto fiscal en una frase con su m
   const texto = String(resp || "").replace(/\r/g, "").replace(/[\u2010-\u2015]/g, "-");
   const iRes = texto.search(/RESUMEN:\s*/i);
   const iTab = texto.search(/\n\s*TABLA:\s*/i);
-  const resumen = (iRes >= 0 ? texto.slice(iRes, iTab > iRes ? iTab : void 0).replace(/^RESUMEN:\s*/i, "") : texto).replace(/[*#]+/g, "").trim();
-  const j = { resumen: resumen.split(/\s+/).length >= 150 ? resumen : "", filas: [] };
+  const resumen2 = (iRes >= 0 ? texto.slice(iRes, iTab > iRes ? iTab : void 0).replace(/^RESUMEN:\s*/i, "") : texto).replace(/[*#]+/g, "").trim();
+  const j = { resumen: resumen2.split(/\s+/).length >= 150 ? resumen2 : "", filas: [] };
   if (iTab >= 0) {
     for (const linea of texto.slice(iTab).split("\n").slice(1)) {
       const partes = linea.split("|").map((x) => x.trim());
@@ -16376,19 +16573,52 @@ N\xB0 del IF | a qu\xE9 corresponde, breve | efecto fiscal en una frase con su m
 init_aiService();
 init_cacheService();
 
-// server/services/cruceBoletinService.ts
-init_aiService();
-var PRIVADO = /^(localhost|.*\.local|.*\.internal|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:)/i;
+// server/services/urlSegura.ts
+import { lookup } from "dns/promises";
+import { isIP } from "net";
+function ipInterna(ip) {
+  const v = ip.toLowerCase().replace(/^\[|\]$/g, "");
+  if (isIP(v) === 4) {
+    const [a, b] = v.split(".").map(Number);
+    return a === 0 || a === 10 || a === 127 || a >= 224 || a === 100 && b >= 64 && b <= 127 || a === 169 && b === 254 || a === 172 && b >= 16 && b <= 31 || a === 192 && b === 168 || a === 198 && (b === 18 || b === 19);
+  }
+  return !/^[23][0-9a-f]{3}:/.test(v) || /^2002:|^2001:0{0,4}:/.test(v);
+}
 function urlPermitida(u) {
   try {
     const x = new URL(u);
     if (x.protocol !== "https:" && x.protocol !== "http:") return null;
-    if (PRIVADO.test(x.hostname)) return null;
+    const h = x.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
+    if (!h || h === "localhost" || /\.(localhost|local|internal)$/.test(h)) return null;
+    if (isIP(h) && ipInterna(h)) return null;
     return x;
   } catch {
     return null;
   }
 }
+var resolverDns = async (host) => (await lookup(host, { all: true })).map((d) => d.address);
+async function fetchSeguro(url, init = {}, dep = {}) {
+  const pedir = dep.fetch || fetch, resolver = dep.resolver || resolverDns;
+  let actual = url;
+  for (let salto = 0; salto <= 8; salto++) {
+    const u = urlPermitida(actual);
+    if (!u) throw new Error("Direcci\xF3n no permitida.");
+    const host = u.hostname.replace(/^\[|\]$/g, "");
+    if (!isIP(host) && (await resolver(host)).some(ipInterna)) throw new Error("Direcci\xF3n no permitida.");
+    const r = await pedir(u.toString(), { ...init, redirect: "manual" });
+    const destino = r.status >= 300 && r.status < 400 ? r.headers.get("location") : null;
+    if (!destino) {
+      if (!r.url) Object.defineProperty(r, "url", { value: u.toString() });
+      return r;
+    }
+    await r.body?.cancel().catch(() => void 0);
+    actual = new URL(destino, u).toString();
+  }
+  throw new Error("Demasiadas redirecciones.");
+}
+
+// server/services/cruceBoletinService.ts
+init_aiService();
 var cacheEnlaces = /* @__PURE__ */ new Map();
 var TTL_ENLACE_MS = 60 * 60 * 1e3;
 async function visitar(url) {
@@ -16401,9 +16631,8 @@ async function visitar(url) {
     v = { url, estado: "roto", verificadoEl: hoy2 };
   } else {
     try {
-      const r = await fetch(u.toString(), {
+      const r = await fetchSeguro(u.toString(), {
         method: "GET",
-        redirect: "follow",
         headers: { "User-Agent": "Mozilla/5.0 (compatible; Legislacion++ verificador de enlaces)", Accept: "text/html,application/pdf,*/*" },
         signal: AbortSignal.timeout(12e3)
       });
@@ -16708,14 +16937,14 @@ async function buscarReinoUnido(q) {
       const titulo = (e.match(/<title>([\s\S]*?)<\/title>/) || [])[1];
       if (!id || !titulo) return null;
       const publicado = (e.match(/<published>(\d{4}-\d{2}-\d{2})/) || [])[1];
-      const resumen = (e.match(/<summary>([\s\S]*?)<\/summary>/) || [])[1];
+      const resumen2 = (e.match(/<summary>([\s\S]*?)<\/summary>/) || [])[1];
       return {
         pais: "Reino Unido",
         fuente: "legislation.gov.uk \u2014 The National Archives (oficial)",
         titulo: decodificar(titulo),
         fecha: publicado,
         url: `https://www.legislation.gov.uk/${id[1]}/${id[2]}/${id[3]}`,
-        descripcion: (porTexto ? "Coincidencia en el texto de la norma, no en su t\xEDtulo (legislation.gov.uk no ordena por relevancia). " : "") + (resumen ? decodificar(resumen).trim() : `Norma ${id[1]} ${id[2]}/${id[3]} publicada en legislation.gov.uk (la fuente no incluye resumen).`),
+        descripcion: (porTexto ? "Coincidencia en el texto de la norma, no en su t\xEDtulo (legislation.gov.uk no ordena por relevancia). " : "") + (resumen2 ? decodificar(resumen2).trim() : `Norma ${id[1]} ${id[2]}/${id[3]} publicada en legislation.gov.uk (la fuente no incluye resumen).`),
         idOficial: `${id[1]}/${id[2]}/${id[3]}`,
         tipoOficial: (e.match(/<ukm:DocumentMainType Value="([^"]+)"/) || [])[1],
         origen: "oficial",
@@ -18185,11 +18414,6 @@ async function buscarDerechoComparado(q) {
 }
 function extraerPuntosHeuristicos(query, resultado, texto) {
   const puntos = [];
-  if (resultado.pais === "Chile") {
-    puntos.push(`Normativa nacional aplicable en la Rep\xFAblica de Chile bajo la jurisdicci\xF3n de ${resultado.fuente}.`);
-  } else {
-    puntos.push(resultado.origen === "oficial" ? `Norma de ${resultado.pais} obtenida de ${resultado.fuente}.` : `Norma propuesta para ${resultado.pais} (${resultado.fuente}); su texto no pudo recuperarse y no est\xE1 verificada.`);
-  }
   if (resultado.descripcion && resultado.descripcion.length > 20) {
     const lineas = resultado.descripcion.split("\n").map((l) => l.trim()).filter(Boolean);
     for (const l of lineas) {
@@ -18204,10 +18428,6 @@ function extraerPuntosHeuristicos(query, resultado, texto) {
     for (const s of seleccionadas) {
       if (!puntos.includes(s)) puntos.push(s);
     }
-  }
-  if (puntos.length < 3) {
-    puntos.push(`Establece directrices jur\xEDdicas, \xE1mbito de aplicaci\xF3n y mecanismos de cumplimiento aplicables a ${query}.`);
-    puntos.push(`Fija deberes para los sujetos obligados y competencias para las autoridades fiscalizadoras.`);
   }
   return puntos.slice(0, 6);
 }
@@ -18264,7 +18484,7 @@ async function descargarHtmlDecodificado(url, headers, ms) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   try {
-    const res = await fetch(url, { signal: controller.signal, headers, redirect: "follow" });
+    const res = await fetchSeguro(url, { signal: controller.signal, headers });
     if (!res.ok) return null;
     const buf = await res.arrayBuffer();
     if (buf.byteLength === 0) return null;
@@ -20185,33 +20405,24 @@ async function muestraCsv(url, lineas = 6) {
 init_cacheService();
 var FAO_CONFIG = {
   baseUrl: "https://faostatservices.fao.org/api/v1/en",
-  userEmail: "pgonzalez@bcn.cl",
-  token: process.env.FAO_API_TOKEN || "eyJraWQiOiJVSFE2dmwrekFTaGRpSGpsOFFSK0d2ZW13RWIzSjZNdytYNTRURXZtNUNJPSIsImFsZyI6IlJTMjU2In0.eyJzdWIiOiI3MmU1YzQ2NC0wMGIxLTcwMTUtYzIwZC0xOGU0OGFlZWFmYWEiLCJpc3MiOiJodHRwczovL2NvZ25pdG8taWRwLmV1LXdlc3QtMS5hbWF6b25hd3MuY29tL2V1LXdlc3QtMV9iTkVMTk9DMnYiLCJ2ZXJzaW9uIjoyLCJjbGllbnRfaWQiOiIyY3NsdHNpZ2FvODVpdmhwNm9qcDFhaWM3byIsIm9yaWdpbl9qdGkiOiJkODYzODEyZS05MDlkLTQ2YmQtODkyMS01ZmU3ODk5MDI3MWEiLCJldmVudF9pZCI6IjZkZGM3NGM3LWVlM2UtNGYyYy04ZGI5LWY4MjZkYzY2YjM3YiIsInRva2VuX3VzZSI6ImFjY2VzcyIsInNjb3BlIjoib3BlbmlkIHByb2ZpbGUgZW1haWwiLCJhdXRoX3RpbWUiOjE3ODc2OTM4OTcsImV4cCI6MTc4NzY5NzQ5NywiaWF0IjoxNzg3NjkzODk3LCJqdGkiOiIzMjBlMjhjMS01NWU4LTRjZGYtOWQ4Ni0yNTNlYjA0YjhhNzAiLCJ1c2VybmFtZSI6InBnb256YWxleiJ9.CvVDO-7qNww_aPd8bHMKhC-lzTWBg4Myz3AKaOCAvcCn_xYNqidOpyA2lGYW8bamERQSL2MTP8nu_XQ0lvxV-NmC2ZotTQqd9wwJZEmSuLosKL8laG-ke-a57uFClRjugkgrUeLO6WxqBewf26AO4zGniYtyOgxYWMq_AWa70NTkf2fS8bo3cFxCOyy73EnochwDQHCofVX_FCRvBy88Mwp6ve--QvvTjzdf18iT0xaf32xUN1DydlZRVc2wn5aZQCWb077VzeszRdw0ZZ-cFG5XpIFB392URT5x5HhEonZJzBfw9_-CEVNUBEeGcOgMICzUgLDpJPaXX9RzS1_EbA",
   chileAreaCode: "40"
 };
-async function getFAOGroupsAndDomains() {
-  const cacheKey = "faostat_groups_domains";
+async function consultarFAO(ruta, cacheKey, segundos) {
   const cached = cache.get(cacheKey);
   if (cached) return cached;
-  try {
-    const res = await fetch(`${FAO_CONFIG.baseUrl}/groupsanddomains`, {
-      headers: {
-        "Authorization": `Bearer ${FAO_CONFIG.token}`,
-        "Accept": "application/json"
-      }
-    });
-    if (!res.ok) {
-      console.warn(`[FAOSTAT] Error ${res.status} al consultar groupsanddomains`);
-      return [];
-    }
-    const json = await res.json();
-    const data = json?.data || [];
-    cache.set(cacheKey, data, 3600);
-    return data;
-  } catch (error) {
-    console.error("[FAOSTAT] Error de conexi\xF3n:", error.message);
-    return [];
-  }
+  const token = String(process.env.FAO_API_TOKEN || "").trim();
+  if (!token) throw new Error("FAOSTAT no est\xE1 configurado (falta FAO_API_TOKEN).");
+  const res = await fetch(`${FAO_CONFIG.baseUrl}/${ruta}`, {
+    headers: { "Authorization": `Bearer ${token}`, "Accept": "application/json" },
+    signal: AbortSignal.timeout(2e4)
+  });
+  if (!res.ok) throw new Error(`FAOSTAT respondi\xF3 HTTP ${res.status}`);
+  const data = (await res.json())?.data || [];
+  cache.set(cacheKey, data, segundos);
+  return data;
+}
+async function getFAOGroupsAndDomains() {
+  return consultarFAO("groupsanddomains", "faostat_groups_domains", 3600 * 1e3);
 }
 async function queryFAOData(domain, params = {}) {
   const queryParams = new URLSearchParams();
@@ -20219,29 +20430,7 @@ async function queryFAOData(domain, params = {}) {
   if (params.year) queryParams.set("year", String(params.year));
   if (params.item) queryParams.set("item", String(params.item));
   if (params.element) queryParams.set("element", String(params.element));
-  const cacheKey = `faostat_data_${domain}_${queryParams.toString()}`;
-  const cached = cache.get(cacheKey);
-  if (cached) return cached;
-  try {
-    const url = `${FAO_CONFIG.baseUrl}/data/${domain}?${queryParams.toString()}`;
-    const res = await fetch(url, {
-      headers: {
-        "Authorization": `Bearer ${FAO_CONFIG.token}`,
-        "Accept": "application/json"
-      }
-    });
-    if (!res.ok) {
-      console.warn(`[FAOSTAT] Error ${res.status} al consultar ${url}`);
-      return [];
-    }
-    const json = await res.json();
-    const data = json?.data || [];
-    cache.set(cacheKey, data, 1800);
-    return data;
-  } catch (error) {
-    console.error(`[FAOSTAT] Error al consultar dominio ${domain}:`, error.message);
-    return [];
-  }
+  return consultarFAO(`data/${encodeURIComponent(domain)}?${queryParams}`, `faostat_data_${domain}_${queryParams}`, 1800 * 1e3);
 }
 
 // server/services/servelService.ts
@@ -21147,6 +21336,21 @@ function enmascarar(inv) {
   return inv;
 }
 
+// server/services/clavesServidor.ts
+import { createHash as createHash2, timingSafeEqual as timingSafeEqual3 } from "crypto";
+var resumen = (s) => createHash2("sha256").update(s).digest();
+var claveIgual = (a, b) => timingSafeEqual3(resumen(String(a)), resumen(String(b)));
+function revisarClaveImportacion(recibida, esperada = String(process.env.CITACIONES_IMPORT_TOKEN || "").trim()) {
+  if (!esperada) return { status: 503, error: "Falta CITACIONES_IMPORT_TOKEN en Vercel." };
+  if (typeof recibida !== "string" || !claveIgual(recibida.trim(), esperada)) return { status: 401, error: "Token de importaci\xF3n inv\xE1lido." };
+  return null;
+}
+function basePublica(hostPeticion, env = process.env) {
+  if (env.VERCEL_ENV === "production" && env.VERCEL_PROJECT_PRODUCTION_URL) return `https://${env.VERCEL_PROJECT_PRODUCTION_URL}`;
+  const host = String(hostPeticion || "").split(",")[0].trim();
+  return host ? `https://${host}` : "";
+}
+
 // server/routes/apiRoutes.ts
 instalarCredencialFirestore();
 async function asegurarIndiceOficial() {
@@ -21251,6 +21455,7 @@ apiRouter.post("/usuarios/:correo", async (req, res) => {
       return res.json({ ok: true, claveTemporal: await m.restablecerClave(correo) });
     }
     await m.actualizarUsuario(correo, { activo: req.body?.activo, rol: req.body?.rol, nombre: req.body?.nombre });
+    olvidarCuenta(correo);
     res.json({ ok: true });
   } catch (err) {
     res.status(400).json({ ok: false, error: err?.message || String(err) });
@@ -21335,8 +21540,8 @@ apiRouter.get("/proyectos", async (req, res) => {
     if (fichas.size) for (const [k, p] of byId) {
       const f = fichas.get(String(p.id || "").replace(/\./g, ""));
       if (!f) continue;
-      const vacio2 = (v) => !v || /^(no informad|sin informaci)/i.test(v);
-      byId.set(k, { ...p, titulo: f.titulo || p.titulo, estado: vacio2(p.estado) ? f.estado || p.estado : p.estado, etapa: vacio2(p.etapa) ? f.etapa || p.etapa : p.etapa, subetapa: p.subetapa || f.subetapa, urgencia: vacio2(p.urgencia) ? f.urgencia || p.urgencia : p.urgencia, autores: vacio2(p.autores) ? f.autores || p.autores : p.autores, comisionActual: vacio2(p.comisionActual) ? f.comisionActual || p.comisionActual : p.comisionActual });
+      const vacio3 = (v) => !v || /^(no informad|sin informaci)/i.test(v);
+      byId.set(k, { ...p, titulo: f.titulo || p.titulo, estado: vacio3(p.estado) ? f.estado || p.estado : p.estado, etapa: vacio3(p.etapa) ? f.etapa || p.etapa : p.etapa, subetapa: p.subetapa || f.subetapa, urgencia: vacio3(p.urgencia) ? f.urgencia || p.urgencia : p.urgencia, autores: vacio3(p.autores) ? f.autores || p.autores : p.autores, comisionActual: vacio3(p.comisionActual) ? f.comisionActual || p.comisionActual : p.comisionActual });
     }
   } catch {
   }
@@ -21598,8 +21803,8 @@ apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain",
       return res.status(400).json({ ok: false, error: "Cuerpo no es JSON v\xE1lido." });
     }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importaci\xF3n inv\xE1lido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   const comisionId = String(body?.comisionId || "");
   if (!/^(cd|senado)-[a-z0-9-]+$/.test(comisionId) || !/^\d+$/.test(String(body?.comiid || ""))) return res.status(400).json({ ok: false, error: "Comisi\xF3n no v\xE1lida." });
   try {
@@ -21698,8 +21903,8 @@ apiRouter.post("/proyectos/fichas/importar", expressText({ type: "text/plain", l
       return res.status(400).json({ ok: false, error: "Cuerpo no es JSON v\xE1lido." });
     }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importaci\xF3n inv\xE1lido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   try {
     const { importarFicha: importarFicha2 } = await Promise.resolve().then(() => (init_fichasProyectoService(), fichasProyectoService_exports));
     const r = await importarFicha2(String(body?.boletin || ""), String(body?.xml || ""));
@@ -21712,7 +21917,7 @@ apiRouter.post("/sesion/informe-acta", async (req, res) => {
   try {
     const { generarInformeDesdeActa: generarInformeDesdeActa2 } = await Promise.resolve().then(() => (init_informeSesionService(), informeSesionService_exports));
     const b = req.body || {};
-    res.json(await generarInformeDesdeActa2({ comision: String(b.comision || ""), fecha: String(b.fecha || ""), hora: b.hora ? String(b.hora) : void 0, tabla: Array.isArray(b.tabla) ? b.tabla.map(String) : [], boletines: Array.isArray(b.boletines) ? b.boletines.map(String) : [] }));
+    res.json(await generarInformeDesdeActa2({ comision: String(b.comision || ""), fecha: String(b.fecha || ""), hora: b.hora ? String(b.hora) : void 0, camara: b.camara ? String(b.camara) : void 0, tabla: Array.isArray(b.tabla) ? b.tabla.map(String) : [], boletines: Array.isArray(b.boletines) ? b.boletines.map(String) : [] }));
   } catch (err) {
     res.json({ disponible: false, motivo: err?.message || String(err) });
   }
@@ -22119,8 +22324,8 @@ apiRouter.post("/camara/citaciones/importar", expressText({ type: "text/plain", 
       return res.status(400).json({ ok: false, error: "Cuerpo no es JSON v\xE1lido." });
     }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importaci\xF3n inv\xE1lido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   const html = String(body?.html || "");
   if (html.length < 200) return res.status(400).json({ ok: false, error: "Falta el HTML de la p\xE1gina de citaciones." });
   try {
@@ -22178,8 +22383,8 @@ apiRouter.post("/camara/sesion/importar", expressText({ type: "text/plain", limi
       return res.status(400).json({ ok: false, error: "Cuerpo no es JSON v\xE1lido." });
     }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importaci\xF3n inv\xE1lido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   try {
     res.json({ ok: true, ...await importarSesionCamara(body) });
   } catch (err) {
@@ -22199,8 +22404,8 @@ apiRouter.post("/camara/documentos/importar", expressText({ type: "text/plain", 
       return res.status(400).json({ ok: false, error: "Cuerpo no es JSON v\xE1lido." });
     }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importaci\xF3n inv\xE1lido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   try {
     res.json({ ok: true, ...await importarDocumentosCamara(body) });
   } catch (err) {
@@ -22230,8 +22435,8 @@ apiRouter.post("/camara/actas/importar", expressText({ type: "text/plain", limit
       return res.status(400).json({ ok: false, error: "Cuerpo no es JSON v\xE1lido." });
     }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importaci\xF3n inv\xE1lido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   try {
     res.json({ ok: true, ...await importarActaCamara(body) });
   } catch (err) {
@@ -22247,8 +22452,8 @@ apiRouter.post("/senado/citaciones/importar", expressText({ type: "text/plain", 
       return res.status(400).json({ ok: false, error: "Cuerpo no es JSON v\xE1lido." });
     }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importaci\xF3n inv\xE1lido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   if (!body?.raw || !Array.isArray(body.raw.data)) return res.status(400).json({ ok: false, error: "Falta la respuesta de web-back.senado.cl." });
   try {
     const r = await importarCitacionesSenado(body.raw);
@@ -22266,8 +22471,8 @@ apiRouter.post("/senado/sesiones/importar", expressText({ type: "text/plain", li
       return res.status(400).json({ ok: false, error: "Cuerpo no es JSON v\xE1lido." });
     }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importaci\xF3n inv\xE1lido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   const id = String(body?.idComision || "");
   if (!/^\d+$/.test(id) || !Array.isArray(body?.sesiones)) return res.status(400).json({ ok: false, error: "Faltan idComision o sesiones." });
   try {
@@ -22286,8 +22491,8 @@ apiRouter.post("/senado/sesiones/detalle/importar", expressText({ type: "text/pl
       return res.status(400).json({ ok: false, error: "Cuerpo no es JSON v\xE1lido." });
     }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importaci\xF3n inv\xE1lido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   if (!Array.isArray(body?.detalles)) return res.status(400).json({ ok: false, error: "Faltan detalles." });
   try {
     const n = await importarDetallesSesionesSenado(body.detalles.slice(0, 60));
@@ -22333,8 +22538,8 @@ apiRouter.post("/camara/resultados/importar", expressText({ type: "text/plain", 
       return res.status(400).json({ ok: false, error: "Cuerpo no es JSON v\xE1lido." });
     }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importaci\xF3n inv\xE1lido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   const html = String(body?.html || "");
   if (html.length < 200) return res.status(400).json({ ok: false, error: "Falta el HTML de la p\xE1gina de resultados." });
   try {
@@ -22639,10 +22844,9 @@ apiRouter.get("/comision/:id", async (req, res) => {
     fullComision.sesiones = mergeSesionesDuplicadas(
       fullComision.sesiones.map((s) => isSessionDatePassed(s.fecha) ? { ...s, completada: true } : s)
     ).sort(compareSesionesDesc);
-    if (fullComision.proximaSesion && isSessionDatePassed(fullComision.proximaSesion.fecha)) {
-      const futura = fullComision.sesiones.find((s) => s.fecha && !isSessionDatePassed(s.fecha));
-      fullComision.proximaSesion = futura ? { ...futura } : void 0;
-    }
+    const futura = proximaSesionDe(fullComision.sesiones);
+    if (futura) fullComision.proximaSesion = { ...futura };
+    else if (fullComision.proximaSesion && isSessionDatePassed(fullComision.proximaSesion.fecha)) fullComision.proximaSesion = void 0;
     if (fullComision.proyectosFuente !== "vivo") {
       const g = await proyectosComisionGuardados(fullComision.id, fullComision.nombre).catch(() => null);
       if (g && g.proyectos.length) {
@@ -22682,10 +22886,10 @@ apiRouter.get("/comision/:id", async (req, res) => {
     try {
       const { resumenesFichas: resumenesFichas2, actividadReciente: actividadReciente2, boletinNormal: boletinNormal2, faseOficial: faseOficial2 } = await Promise.resolve().then(() => (init_fichasProyectoService(), fichasProyectoService_exports));
       const [fichas, act] = await Promise.all([resumenesFichas2(), actividadReciente2().catch(() => /* @__PURE__ */ new Map())]);
-      const vacio2 = (v) => !v || /^(no informad|sin informaci)/i.test(v);
+      const vacio3 = (v) => !v || /^(no informad|sin informaci)/i.test(v);
       fullComision.proyectos = (fullComision.proyectos || []).map((p) => {
         const b = boletinNormal2(p.id), f = fichas.get(b);
-        return { ...p, etapa: f?.etapa && vacio2(p.etapa) ? f.etapa : p.etapa, subetapa: f?.subetapa || p.subetapa, urgencia: f?.urgencia || p.urgencia, fase: faseOficial2(f?.etapa || p.etapa, f?.subetapa || p.subetapa) || void 0, ultimaSesion: act.get(b) || void 0, conFicha: !!f };
+        return { ...p, etapa: f?.etapa && vacio3(p.etapa) ? f.etapa : p.etapa, subetapa: f?.subetapa || p.subetapa, urgencia: f?.urgencia || p.urgencia, fase: faseOficial2(f?.etapa || p.etapa, f?.subetapa || p.subetapa) || void 0, ultimaSesion: act.get(b) || void 0, conFicha: !!f };
       });
     } catch {
     }
@@ -22898,7 +23102,7 @@ async function pasoAuto(req, res) {
   const secreto = String(process.env.CRON_SECRET || "").trim();
   if (!secreto) return res.status(503).json({ ok: false, error: "Falta CRON_SECRET en Vercel." });
   const recibido = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
-  if (recibido !== secreto) return res.status(401).json({ ok: false, error: `No autorizado: la clave recibida no coincide con CRON_SECRET de Vercel (largo recibido ${recibido.length}, esperado ${secreto.length}).` });
+  if (!claveIgual(recibido, secreto)) return res.status(401).json({ ok: false, error: "No autorizado: la clave recibida no coincide con CRON_SECRET de Vercel." });
   if (req.query.segundoPlano === "1") {
     const trabajo = pasoEncadenado(baseDe(req)).catch((e) => console.warn("Paso autom\xE1tico:", e?.message || e));
     const ctx = globalThis[Symbol.for("@vercel/request-context")]?.get?.();
@@ -22909,7 +23113,7 @@ async function pasoAuto(req, res) {
     const r = await pasoTranscripcionAutomatica();
     const control = await leerControl();
     if (control.activa && r.ok && !["nada", "tope", "inactiva", "sin_youtube", "ocupado"].includes(r.accion)) {
-      const sig = siguientePaso(control.base || baseDe(req));
+      const sig = siguientePaso(baseDe(req));
       const ctx = globalThis[Symbol.for("@vercel/request-context")]?.get?.();
       if (ctx?.waitUntil) ctx.waitUntil(sig);
       else await sig;
@@ -22920,8 +23124,7 @@ async function pasoAuto(req, res) {
   }
 }
 function baseDe(req) {
-  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "");
-  return host ? `https://${host.split(",")[0].trim()}` : process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "";
+  return basePublica(String(req.headers["x-forwarded-host"] || req.headers.host || ""));
 }
 apiRouter.post("/transcripcion/automatica/iniciar", async (req, res) => {
   try {
@@ -22954,9 +23157,8 @@ apiRouter.post("/transcripcion/automatica/extension", expressText({ type: "text/
       return res.status(400).json({ ok: false, error: "Cuerpo no es JSON v\xE1lido." });
     }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (!token) return res.status(503).json({ ok: false, error: "Falta CITACIONES_IMPORT_TOKEN en Vercel." });
-  if (body?.token !== token) return res.status(401).json({ ok: false, error: "Clave de importaci\xF3n inv\xE1lida." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   const ctx = globalThis[Symbol.for("@vercel/request-context")]?.get?.();
   const enFondo = (p) => {
     if (ctx?.waitUntil) ctx.waitUntil(p);
@@ -22970,7 +23172,7 @@ apiRouter.post("/transcripcion/automatica/extension", expressText({ type: "text/
     } else if (body.accion === "detener") await fijarControl({ activa: false });
     else if (body.accion === "paso") {
       const control = await leerControl();
-      if (control.activa) enFondo(pasoEncadenado(control.base || base));
+      if (control.activa) enFondo(pasoEncadenado(base));
     }
     const e = await estadoTranscripcionAutomatica();
     res.json({ ok: true, activa: !!e.control?.activa, servidor: e.configuracion.activa, tramosHoy: e.tramosHoy, maxTramosDia: e.configuracion.maxTramosDia, porEstado: e.porEstado, ultimoPaso: e.control?.ultimoPaso || null });
@@ -22981,7 +23183,7 @@ apiRouter.post("/transcripcion/automatica/extension", expressText({ type: "text/
 apiRouter.get("/transcripcion/automatica/paso", pasoAuto);
 apiRouter.post("/transcripcion/automatica/paso", pasoAuto);
 apiRouter.post("/transcripcion/automatica/prioridad", async (req, res) => {
-  const lista3 = (Array.isArray(req.body?.comisiones) ? req.body.comisiones : []).map((x) => String(x).trim()).filter((x) => /^(cd|sr)-[a-z0-9-]+$/.test(x)).slice(0, 10);
+  const lista3 = (Array.isArray(req.body?.comisiones) ? req.body.comisiones : []).map((x) => String(x).trim()).filter((x) => /^(cd|senado)-[a-z0-9-]+$/.test(x)).slice(0, 10);
   try {
     await fijarControl({ prioridad: lista3 });
     res.json({ ok: true, prioridad: lista3 });
@@ -23020,7 +23222,9 @@ apiRouter.post("/sesion/informe", async (req, res) => {
     boletines: (Array.isArray(b.boletines) ? b.boletines : []).map((t) => str(t, 20)).slice(0, 40),
     comision: str(b.comision, 200),
     fecha: str(b.fecha, 80),
-    parcial: !!b.parcial
+    parcial: !!b.parcial,
+    camara: b.camara === "Senado" || b.camara === "C\xE1mara" ? b.camara : void 0,
+    hora: str(b.hora, 40)
   }));
 });
 apiRouter.get("/sala", async (_req, res) => {
@@ -23039,8 +23243,8 @@ apiRouter.post("/senado/sala/importar", expressText({ type: "text/plain", limit:
       return res.status(400).json({ ok: false, error: "Cuerpo no es JSON v\xE1lido." });
     }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importaci\xF3n inv\xE1lido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   if (!body?.raw || !Array.isArray(body.raw.data)) return res.status(400).json({ ok: false, error: "Falta la tabla semanal de web-back.senado.cl." });
   try {
     res.json({ ok: true, ...await importarTablaSenado(body.raw) });
@@ -23194,10 +23398,7 @@ En ambos campos usa EXCLUSIVAMENTE los t\xEDtulos, pa\xEDses y fuentes entregado
       return res.json({ texto: parsed.analisis, marcoConceptual: parsed.marcoConceptual || void 0 });
     }
   }
-  const paises = Array.from(new Set(resultados.map((r) => r.pais)));
-  const chilenos = resultados.filter((r) => r.pais === "Chile");
-  const textoFallback = `El examen de derecho comparado sobre "${query}" re\xFAne registros en ${paises.length} jurisdicciones (${paises.join(", ")}). ${chilenos.length > 0 ? `En Chile, el marco regulatorio central corresponde a ${chilenos.map((c) => c.titulo).join(", ")}. ` : ""}A nivel internacional, los ordenamientos consultados establecen directrices focalizadas en est\xE1ndares regulatorios, deberes de cumplimiento y reg\xEDmenes de fiscalizaci\xF3n.`;
-  res.json({ texto: textoFallback });
+  res.status(503).json({ error: "La IA no respondi\xF3; no se redact\xF3 el an\xE1lisis." });
 });
 apiRouter.post("/derecho-comparado/informe-seccion", async (req, res) => {
   const { query, tipo, items, item, matrizPais, seccionesPrevias } = req.body;
@@ -23355,6 +23556,9 @@ No inventes disposiciones que no est\xE9n en el texto entregado bajo ninguna cir
     }
   }
   const puntosHeuristicos = extraerPuntosHeuristicos(query, resultado, textoFuente);
+  if (puntosHeuristicos.length === 0) {
+    return res.json({ puntos: [], disponible: false, mensaje: "No se pudo analizar el contenido de la norma; revise el enlace oficial directamente.", aiDiagnostics: diagnosticoIA });
+  }
   res.json({ puntos: puntosHeuristicos, disponible: true, heuristico: true, aiDiagnostics: diagnosticoIA, proveniencia });
 });
 apiRouter.post("/derecho-comparado/sintetizar-comparacion", async (req, res) => {
@@ -23687,7 +23891,8 @@ P\xC1GINA 3:
   } catch (err) {
     console.warn("Could not generate AI report with LLM:", err);
   }
-  if (reportPages.length === 0) {
+  const generado = reportPages.length > 0;
+  if (!generado) {
     const p1 = `# S\xCDNTESIS LEGISLATIVA Y ANTECEDENTES GENERALES
 **Comisi\xF3n:** ${comisionNombre}
 **Fecha:** ${sesionFecha}
@@ -23720,6 +23925,7 @@ Los acuerdos de esta sesi\xF3n no pudieron sintetizarse autom\xE1ticamente. Cons
   };
   res.json({
     success: true,
+    generado,
     documento: documentObj,
     reportContent: reportPages,
     transcriptAvailable: !!transcript,
@@ -23888,17 +24094,8 @@ apiRouter.get("/opendata/descargar", async (req, res) => {
   if (!url || !/^https?:\/\//i.test(url)) {
     return res.status(400).json({ error: "Se requiere un par\xE1metro 'url' http(s) v\xE1lido." });
   }
-  let host = "";
   try {
-    host = new URL(url).hostname.toLowerCase();
-  } catch {
-    return res.status(400).json({ error: "URL inv\xE1lida." });
-  }
-  if (host === "localhost" || host === "127.0.0.1" || host.endsWith(".local") || /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(host)) {
-    return res.status(400).json({ error: "No se permite descargar desde direcciones internas." });
-  }
-  try {
-    const fileRes = await fetchConTimeout(url, 2e4);
+    const fileRes = await fetchSeguro(url, { signal: AbortSignal.timeout(2e4) });
     if (!fileRes.ok) {
       return res.status(502).json({ error: `La fuente respondi\xF3 HTTP ${fileRes.status}` });
     }
