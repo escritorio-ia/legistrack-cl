@@ -5,6 +5,11 @@
 const APP_DEFECTO = "https://legistrack-cl.vercel.app";
 const SENADO_API = "https://web-back.senado.cl/api/commissions_citations?limit=100";
 
+/** Crea la alarma solo si no existe: recrearla en cada inicio del navegador reinicia el plazo y las largas no llegan a sonar. */
+async function asegurarAlarma(nombre, opciones) {
+  if (!(await chrome.alarms.get(nombre))) await chrome.alarms.create(nombre, opciones);
+}
+
 async function config() {
   const c = await chrome.storage.sync.get({ app: APP_DEFECTO, token: "" });
   return { app: (c.app || APP_DEFECTO).replace(/\/+$/, ""), token: c.token || "" };
@@ -59,7 +64,7 @@ chrome.runtime.onInstalled.addListener(() => {
   sincronizarSenado();
 });
 chrome.runtime.onStartup.addListener(() => {
-  chrome.alarms.create("senado", { periodInMinutes: 180 });
+  asegurarAlarma("senado", { periodInMinutes: 180 });
   sincronizarSenado();
 });
 chrome.alarms.onAlarm.addListener(a => { if (a.name === "senado") sincronizarSenado(); });
@@ -140,7 +145,7 @@ chrome.notifications.onClicked.addListener(id => {
 
 chrome.alarms.onAlarm.addListener(a => { if (a.name === "recordatorio-camara") revisarRecordatorioCamara(); });
 chrome.runtime.onInstalled.addListener(() => chrome.alarms.create("recordatorio-camara", { periodInMinutes: 120 }));
-chrome.runtime.onStartup.addListener(() => { chrome.alarms.create("recordatorio-camara", { periodInMinutes: 120 }); revisarRecordatorioCamara(); });
+chrome.runtime.onStartup.addListener(() => { asegurarAlarma("recordatorio-camara", { periodInMinutes: 120 }); revisarRecordatorioCamara(); });
 
 // ---------------------------------------------------------------------------
 // Sesiones de comisiones del Senado (historial): cada 12 horas se piden las 100
@@ -166,9 +171,11 @@ async function enviarDetallesRecientes(idComision, filas) {
   if (lote.length === 0) return 0;
   try {
     const res = await enviar("/api/senado/sesiones/detalle/importar", { detalles: lote });
+    // Solo se dan por enviados si la app confirma que guardó todos; si faltó alguno, el lote se repite.
+    if (res.detalles !== lote.length) return res.detalles || 0;
     for (const x of lote) detallesSenado[x.idSesion] = Date.now();
     await chrome.storage.local.set({ detallesSenadoV2: detallesSenado });
-    return res.detalles || 0;
+    return res.detalles;
   } catch { return 0; }
 }
 
@@ -198,7 +205,12 @@ async function sincronizarSesionesSenado() {
 
 chrome.alarms.onAlarm.addListener(a => { if (a.name === "sesiones-senado") sincronizarSesionesSenado(); });
 chrome.runtime.onInstalled.addListener(() => { chrome.alarms.create("sesiones-senado", { periodInMinutes: 720 }); sincronizarSesionesSenado(); });
-chrome.runtime.onStartup.addListener(() => chrome.alarms.create("sesiones-senado", { periodInMinutes: 720 }));
+chrome.runtime.onStartup.addListener(async () => {
+  await asegurarAlarma("sesiones-senado", { periodInMinutes: 720 });
+  // Si el navegador estuvo cerrado cuando tocaba, se hace ahora.
+  const { sesiones } = await chrome.storage.local.get("sesiones");
+  if (!sesiones?.fecha || Date.now() - Date.parse(sesiones.fecha) > 12 * 3600 * 1000) sincronizarSesionesSenado();
+});
 chrome.runtime.onMessage.addListener((msg, _s, responder) => {
   if (msg?.tipo === "sesiones-ahora") { sincronizarSesionesSenado().then(() => responder({ ok: true })); return true; }
 });
@@ -220,7 +232,7 @@ async function transcripcion(accion) {
 }
 chrome.alarms.onAlarm.addListener(a => { if (a.name === "transcripcion") transcripcion("paso"); });
 chrome.runtime.onInstalled.addListener(() => chrome.alarms.create("transcripcion", { periodInMinutes: 10 }));
-chrome.runtime.onStartup.addListener(() => { chrome.alarms.create("transcripcion", { periodInMinutes: 10 }); transcripcion("paso"); });
+chrome.runtime.onStartup.addListener(() => { asegurarAlarma("transcripcion", { periodInMinutes: 10 }); transcripcion("paso"); });
 chrome.runtime.onMessage.addListener((msg, _s, responder) => {
   if (msg?.tipo === "transcripcion") { transcripcion(msg.accion || "estado").then(responder); return true; }
 });
@@ -408,7 +420,7 @@ async function revisionDiariaCamara() {
   if (previo?.activo) return; // hay un recorrido en curso (manual o automático)
   await chrome.storage.local.set({ camaraAutoUltima: hoyLocal() });
   try { await iniciarRecorrido(2, true); }
-  catch (e) { await registrar("actas", { ok: false, detalle: `Revisión diaria: ${e.message}` }); }
+  catch (e) { await chrome.storage.local.set({ camaraAutoUltima: "" }); await registrar("actas", { ok: false, detalle: `Revisión diaria: ${e.message}` }); }
 }
 // Listas oficiales de proyectos por comisión (tramitacion.senado.cl, ac=boletin_x_fecha; cubre Senado y Cámara):
 // el sitio no responde a los servidores de Vercel, así que se leen desde el navegador una vez al día y se guardan.
@@ -419,7 +431,7 @@ async function sincronizarProyectosComisiones(forzar = false) {
   const { app } = await config();
   let lista = [];
   try { lista = (await (await fetch(`${app}/api/comisiones/tramitacion-ids`)).json()).comisiones || []; }
-  catch (e) { await registrar("proyectos", { ok: false, detalle: `No se obtuvo la lista de comisiones: ${e.message}` }); return; }
+  catch (e) { await chrome.storage.local.set({ proyectosComisionUltima: "" }); await registrar("proyectos", { ok: false, detalle: `No se obtuvo la lista de comisiones: ${e.message}` }); return; }
   let ok = 0, proyectos = 0, errores = 0;
   for (const c of lista) {
     try {
@@ -482,7 +494,7 @@ chrome.runtime.onMessage.addListener((msg, _s, responder) => {
   if (msg?.tipo === "proyectos-comisiones") { sincronizarProyectosComisiones(true).then(() => responder({ ok: true })); return true; }
 });
 chrome.runtime.onInstalled.addListener(() => chrome.alarms.create("camara-diaria", { delayInMinutes: 3, periodInMinutes: 30 }));
-chrome.runtime.onStartup.addListener(() => chrome.alarms.create("camara-diaria", { delayInMinutes: 3, periodInMinutes: 30 }));
+chrome.runtime.onStartup.addListener(() => asegurarAlarma("camara-diaria", { delayInMinutes: 3, periodInMinutes: 30 }));
 chrome.runtime.onMessage.addListener((msg, _s, responder) => {
   if (msg?.tipo === "camara-auto") {
     (async () => {
@@ -518,7 +530,7 @@ async function rescatarSenado(meses) {
       let filas = [];
       for (let offset = 0; offset < 600; offset += 100) {
         const r = await fetch(`https://web-back.senado.cl/api/commission_sessions?id_comision=${id}&limit=100&offset=${offset}&sort=fecha&order=desc`, { headers: { Accept: "application/json" } });
-        if (!r.ok) break;
+        if (!r.ok) { estado.errores++; break; } // se guarda lo leído, pero la comisión no queda como completa
         const pag = (await r.json())?.data?.data || [];
         filas.push(...pag);
         const ultima = fechaDMY(pag[pag.length - 1]?.FECHA);
@@ -536,14 +548,17 @@ async function rescatarSenado(meses) {
             try {
               const r = await fetch(`https://web-back.senado.cl/api/commission_session?id_sesion=${f.ID_SESION}`, { headers: { Accept: "application/json" } });
               if (r.ok) lote.push({ idComision: String(id), idSesion: String(f.ID_SESION), raw: await r.json() });
-            } catch { /* se reintenta en otro rescate */ }
+              else estado.errores++;
+            } catch { estado.errores++; /* se reintenta en otro rescate */ }
             await new Promise((ok) => setTimeout(ok, 400)); // sin apuro: no cargar el servidor del Senado
           }
           if (!lote.length) continue;
           try {
             const res2 = await enviar("/api/senado/sesiones/detalle/importar", { detalles: lote });
-            for (const x of lote) detallesSenado[x.idSesion] = Date.now();
-            await chrome.storage.local.set({ detallesSenadoV2: detallesSenado });
+            if (res2.detalles === lote.length) {
+              for (const x of lote) detallesSenado[x.idSesion] = Date.now();
+              await chrome.storage.local.set({ detallesSenadoV2: detallesSenado });
+            } else estado.errores++; // faltó alguno: el lote se repite en otro rescate
             estado.detalles += res2.detalles || 0;
           } catch { estado.errores++; }
         }
@@ -554,6 +569,8 @@ async function rescatarSenado(meses) {
       senadoComisionesHechas[id] = { fecha: new Date().toISOString(), meses };
       await chrome.storage.local.set({ senadoComisionesHechasV2: senadoComisionesHechas });
     }
+    // Si se detuvo mientras se leía esta comisión, no se vuelve a marcar como activo.
+    if (!(await chrome.storage.local.get("rescateSenado")).rescateSenado?.activo) break;
     await chrome.storage.local.set({ rescateSenado: { ...estado } });
   }
   estado.activo = false; estado.fin = new Date().toISOString();

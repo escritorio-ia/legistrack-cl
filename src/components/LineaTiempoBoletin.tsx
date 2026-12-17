@@ -160,7 +160,7 @@ export default function LineaTiempoBoletin({ proyecto, votacionesCamara, etapas 
 
       {abierto?.videoId && (
         <YouTubeTranscriptModal isOpen={true} onClose={() => setAbierto(null)} videoTitle={`Sesión ${abierto.lugar || ""}`} videoUrl={`https://www.youtube.com/watch?v=${abierto.videoId}`}
-          videoId={abierto.videoId} comisionNombre={abierto.lugar || ""} sesionFecha={abierto.fecha} boletines={[id]} />
+          videoId={abierto.videoId} comisionNombre={abierto.lugar || ""} sesionFecha={abierto.fecha} sesionHora={abierto.hora} boletines={[id]} />
       )}
     </div>
   );

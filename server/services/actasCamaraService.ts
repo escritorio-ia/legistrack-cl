@@ -8,6 +8,7 @@ import { DIPUTADOS_COMISIONES_DETALLE } from "../../src/data/comisionesData";
 import { boletinesEnTexto } from "../../src/utils/boletines";
 import { escribirDoc, consultar, camposAObjeto, leerDoc } from "./firestoreRest";
 import { parsearSesionComisionCamara } from "./camaraService";
+import { soloConContenido, unirPuntos } from "./conservarDatos";
 import { registrarAportes, idSesion } from "./registroSesionesService";
 
 const MESES: Record<string, number> = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, sep: 9, set: 9, oct: 10, nov: 11, dic: 12 };
@@ -42,7 +43,7 @@ export async function importarActaCamara(p: { comisionPrmId: string; sesionId: s
   return { sesionId: p.sesionId, fecha, caracteres: texto.length, boletines };
 }
 
-export interface ActaCamara { sesionId: string; comision: string; comisionId: string; fecha: string; numero: string; url: string; texto: string; cuenta?: string; boletines: string[] }
+export interface ActaCamara { sesionId: string; comision: string; comisionId: string; fecha: string; hora?: string; numero: string; url: string; texto: string; cuenta?: string; boletines: string[] }
 
 export async function actasDeBoletin(boletin: string): Promise<ActaCamara[]> {
   const filas = await consultar({ from: [{ collectionId: "actas_camara" }], where: { fieldFilter: { field: { fieldPath: "boletines" }, op: "ARRAY_CONTAINS", value: { stringValue: boletin } } } });
@@ -97,23 +98,27 @@ export async function importarSesionCamara(p: {
   const boletines = Array.from(new Set([...det.puntos.flatMap((x: any) => (x.boletines || []).map((b: string) => b)), ...boletinesEnTexto(`${acta} ${cuenta}`)]
     .map((b) => b.replace(/\./g, "")).filter((b) => /^\d{3,6}-\d{1,2}$/.test(b)).map((b) => { const [n, s] = b.split("-"); return `${n}-${s.padStart(2, "0")}`; })));
   const url = `https://www.camara.cl/legislacion/comisiones/sesiones.aspx?prmID=${p.comisionPrmId}&prmIdTipo=2101`;
-  await escribirDoc(`actas_camara/${p.sesionId}`, {
+  // Se lee lo guardado: un envío en que falló una parte (acta, asistencia…) no borra lo que ya estaba.
+  const previa: any = await leerDoc(`actas_camara/${p.sesionId}`);
+  const puntosNuevos = unirPuntos(previa?.puntos, det.puntos.map((x: any, i: number) => ({ numero: i + 1, texto: x.materia, boletines: x.boletines, invitados: x.invitados || "", resultado: x.resultado || "" })));
+  const todosBoletines = Array.from(new Set([...boletines, ...(previa?.boletines || [])]));
+  await escribirDoc(`actas_camara/${p.sesionId}`, soloConContenido({
     comisionPrmId: p.comisionPrmId, comisionId: c ? `cd-${c.id}` : "", comision, sesionId: p.sesionId, numero: String(p.numero || ""), fecha,
     hora: String(p.hora || ""), termino: String(p.termino || ""), estado: String(p.estado || ""),
-    docId: p.actaDocId || "", url: p.actaDocId ? `https://www.camara.cl/verDoc.aspx?prmID=${p.actaDocId}&prmTipo=DOCUMENTO_COMISIONSESIONACTA` : url,
+    docId: p.actaDocId || "", url: p.actaDocId ? `https://www.camara.cl/verDoc.aspx?prmID=${p.actaDocId}&prmTipo=DOCUMENTO_COMISIONSESIONACTA` : previa?.url || url,
     cuentaUrl: p.cuentaDocId ? `https://www.camara.cl/verDoc.aspx?prmID=${p.cuentaDocId}&prmTipo=DOCUMENTO_COMISIONSESIONCUENTA` : "",
     texto: acta.slice(0, 300000), cuenta: cuenta.slice(0, 100000), asistencia,
-    puntos: det.puntos.map((x: any, i: number) => ({ numero: i + 1, texto: x.materia, boletines: x.boletines, invitados: x.invitados || "", resultado: x.resultado || "" })),
+    puntos: puntosNuevos,
     votaciones: det.votaciones, diputadosAsistentes: det.asistencia.asistentes,
-    boletines, importadoEn: new Date().toISOString(),
-  });
+    boletines: todosBoletines, importadoEn: new Date().toISOString(),
+  }));
   // Registro de sesiones: "detalle oficial" de la sesión (puntos con acuerdos e invitados).
   if (c && det.puntos.length) {
     await registrarAportes([{
-      id: idSesion("Cámara", c.id, fecha, p.hora || ""), fuente: "detalle", camara: "Cámara", comisionId: `cd-${c.id}`, comisionNombre: comision, fecha, boletines,
+      id: idSesion("Cámara", c.id, fecha, p.hora || ""), fuente: "detalle", camara: "Cámara", comisionId: `cd-${c.id}`, comisionNombre: comision, fecha, boletines: todosBoletines,
       datos: {
         inicio: p.hora || null, termino: p.termino || null, url,
-        puntos: det.puntos.map((x: any, i: number) => ({ numero: i + 1, texto: x.materia, boletines: x.boletines, acuerdos: x.resultado || null, invitados: x.invitados || null, asistentes: det.asistencia.asistentes.join("; ") || null })),
+        puntos: puntosNuevos.map((x: any) => ({ numero: x.numero, texto: x.texto, boletines: x.boletines, acuerdos: x.resultado || null, invitados: x.invitados || null, asistentes: (det.asistencia.asistentes.length ? det.asistencia.asistentes : previa?.diputadosAsistentes || []).join("; ") || null })),
       },
     }]).catch(() => undefined);
   }

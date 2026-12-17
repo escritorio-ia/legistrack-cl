@@ -6,7 +6,14 @@ interface CacheEntry<T> {
   data: T;
   cachedAt: number;
   ttlMs: number;
+  /** Cuándo se obtuvo el dato de la fuente (cachedAt cambia si se prolonga un dato bueno ante una falla). */
+  obtenidoEn?: number;
 }
+
+/** Respuestas que significan "ahora no se pudo": se reintentan pronto y no reemplazan un dato bueno. */
+const noDisponible = (d: any) => d === null || d === undefined || (typeof d === "object" && d.disponible === false);
+const TTL_FALLA = 60 * 1000;
+const MAX_PROLONGAR = 24 * 60 * 60 * 1000;
 
 class CacheService {
   private cache = new Map<string, CacheEntry<any>>();
@@ -90,14 +97,22 @@ class CacheService {
     if (data !== null && isStale) {
       // Return stale immediately and refresh in background
       fetcher()
-        .then((fresh) => this.set(key, fresh, ttlMs))
+        .then((fresh) => {
+          const previa = this.cache.get(key);
+          const origen = previa?.obtenidoEn ?? previa?.cachedAt ?? 0;
+          // Si la fuente falla, el dato bueno se mantiene hasta un día y se vuelve a intentar en un minuto.
+          if (noDisponible(fresh) && !noDisponible(data) && Date.now() - origen < MAX_PROLONGAR) {
+            this.set(key, data, TTL_FALLA);
+            this.cache.get(key)!.obtenidoEn = origen;
+          } else this.set(key, fresh, noDisponible(fresh) ? Math.min(ttlMs, TTL_FALLA) : ttlMs);
+        })
         .catch((err) => console.error(`[Cache SWR Error for ${key}]:`, err));
       return data;
     }
 
     // No data at all, must wait for fresh fetch
     const fresh = await fetcher();
-    this.set(key, fresh, ttlMs);
+    this.set(key, fresh, noDisponible(fresh) ? Math.min(ttlMs, TTL_FALLA) : ttlMs);
     return fresh;
   }
 }

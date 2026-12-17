@@ -84,7 +84,7 @@ export function parseSenateXmlToProyecto(xml: string, originalQuery: string): Pr
       materia: "Sin clasificar"
     };
 
-    let comisionActual = mapping.comision;
+    let comisionActual = "No informada";
     if (subetapa) {
       const limpia = limpiarNombreComision(subetapa);
       if (limpia) comisionActual = limpia;

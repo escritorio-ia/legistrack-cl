@@ -56,6 +56,8 @@ export default function AlertasView({ followedProys = [], toggleFollowProy }: Al
 
   useEffect(() => {
     getTopicosAlertasFromFirestore().then((kws) => {
+      // Lectura fallida: no se muestra ni se guarda nada encima de la lista del equipo.
+      if (kws === null) { setUltimaEvaluacion("No se pudo leer la lista de tópicos del equipo. Recargue la página antes de modificarla."); return; }
       setKeywords(kws.length > 0 ? kws : ["teletrabajo", "sala cuna", "inteligencia artificial", "impuesto", "seguridad ciudadana", "código de aguas", "subdivisiones rurales"]);
       setTopicosLoaded(true);
     });
@@ -70,9 +72,14 @@ export default function AlertasView({ followedProys = [], toggleFollowProy }: Al
     });
   }, []);
 
-  const guardarKeywords = (next: string[]) => {
+  const guardarKeywords = async (next: string[]) => {
+    if (!topicosLoaded) { setUltimaEvaluacion("La lista de tópicos del equipo no está cargada; no se puede modificar."); return; }
+    const previa = keywords;
     setKeywords(next);
-    saveTopicosAlertasToFirestore(next).catch(() => {});
+    if (!(await saveTopicosAlertasToFirestore(next))) {
+      setKeywords(previa);
+      setUltimaEvaluacion("No se pudo guardar el cambio en los tópicos del equipo.");
+    }
   };
 
   const handleEvaluarTopicos = async () => {
@@ -471,23 +478,6 @@ export default function AlertasView({ followedProys = [], toggleFollowProy }: Al
                 {ultimaEvaluacion}
               </p>
             )}
-          </div>
-
-          {/* Educational panel alert */}
-          <div className="bg-blue-50 border border-blue-100 rounded-xl p-5 text-xs text-blue-900 flex gap-3 relative overflow-hidden">
-            <ShieldAlert className="w-6 h-6 text-blue-600 shrink-0" />
-            <div>
-              <h4 className="font-bold text-blue-900">Mesa de Control de Plazos</h4>
-              <p className="text-blue-700 font-sans mt-0.5 leading-relaxed text-[11px] font-medium">
-                Se detectaron 4 proyectos prioritarios con plazos urgentes gubernamentales por vencer en los próximos 7 días laborales.
-              </p>
-              <button 
-                onClick={() => alert("Abriendo minuta prioritaria de control de plazos y caducidad de urgencias...")}
-                className="mt-2.5 text-blue-800 text-[10px] font-extrabold hover:underline cursor-pointer"
-              >
-                Revisar Informe de Plazos &rsaquo;
-              </button>
-            </div>
           </div>
 
         </div>

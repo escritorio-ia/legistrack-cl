@@ -12,6 +12,8 @@
  */
 import { conexionFirestore, leerDoc, escribirDoc, consultar, camposAObjeto } from "./firestoreRest";
 import { combinarSesion, unirSesionesLeidas, type SesionRegistrada } from "./registroSesionesService";
+import { elegirVideo } from "./conservarDatos";
+import { esAgotamiento } from "./geminiClaves";
 import { buscarVideosSesion, detallesVideos, transcribirParteVideo, SEGUNDOS_POR_PARTE_TRANSCRIPCION, youtubeApiConfigurada } from "./youtubeService";
 import { generarInformeSesion } from "./informeSesionService";
 import * as senado from "./senadoService";
@@ -60,7 +62,8 @@ async function contadorDia(): Promise<{ ruta: string; tramos: number }> {
 }
 
 async function leerTranscripcion(videoId: string): Promise<{ partes: any[]; completo: boolean; boletines: string[] }> {
-  const d = await leerDoc(`${VIDEOS}/${videoId}__t`).catch(() => null);
+  // Si la lectura falla se detiene el paso: seguir como si no hubiera nada borraría los tramos ya transcritos.
+  const d = await leerDoc(`${VIDEOS}/${videoId}__t`);
   return { partes: Array.isArray(d?.partes) ? d!.partes : [], completo: !!d?.completo, boletines: Array.isArray(d?.boletines) ? d!.boletines : [] };
 }
 
@@ -86,7 +89,7 @@ async function siguienteSesion(): Promise<SesionRegistrada | null> {
     });
     if (filas.length === 0) return null;
     const sesiones = unirSesionesLeidas(filas.map((f) => combinarSesion(f.id, f.datos)))
-      .filter((s) => s.camara && s.comisionNombre)
+      .filter((s) => !s.fracasada && s.camara && s.comisionNombre)
       .sort((a, b) => b.fecha.localeCompare(a.fecha) || String(b.hora || "").localeCompare(String(a.hora || "")));
     // ¿Cuáles ya están en la cola?
     const r = await fetch(`${base}:batchGet?key=${key}`, {
@@ -149,7 +152,7 @@ async function siguienteSesionDeComision(comisionId: string): Promise<SesionRegi
   const ayer = sumarDias(hoyChileISO(), -1);
   const filas = await consultar({ from: [{ collectionId: "registro_sesiones" }], where: { fieldFilter: { field: { fieldPath: "comisionId" }, op: "EQUAL", value: { stringValue: comisionId } } }, limit: 500 }).catch(() => []);
   const sesiones = unirSesionesLeidas(filas.map((f) => combinarSesion(f.id, f.datos)))
-    .filter((x) => x.camara && x.comisionNombre && x.fecha >= INICIO_PERIODO && x.fecha <= ayer)
+    .filter((x) => !x.fracasada && x.camara && x.comisionNombre && x.fecha >= INICIO_PERIODO && x.fecha <= ayer)
     .sort((a, b) => b.fecha.localeCompare(a.fecha) || String(b.hora || "").localeCompare(String(a.hora || "")));
   if (!sesiones.length) return null;
   const enCola = await idsEnCola(sesiones.map((x) => x.id));
@@ -164,19 +167,30 @@ async function trabajoEnEstado(estado: string): Promise<Trabajo | null> {
 async function buscarVideo(t: Trabajo): Promise<string | null> {
   const camaraYT = /senado/i.test(t.camara) ? "senado" : "diputados";
   const videos = await buscarVideosSesion(t.comision, t.fecha, camaraYT as any);
-  const v = videos.find((x) => tituloConFecha(x.title, t.fecha));
+  // Un video ya asignado a otra sesión (p. ej. la de la mañana) no se usa de nuevo.
+  const usados = new Set<string>();
+  for (const x of videos.filter((y) => tituloConFecha(y.title, t.fecha))) {
+    const filas = await consultar({ from: [{ collectionId: COLA }], where: { fieldFilter: { field: { fieldPath: "videoId" }, op: "EQUAL", value: { stringValue: x.id } } }, limit: 5 });
+    if (filas.some((f) => f.id !== t.id)) usados.add(x.id);
+  }
+  const v = elegirVideo(videos, (titulo) => tituloConFecha(titulo, t.fecha), usados);
   if (!v) return null;
-  const det = (await detallesVideos([v.id]).catch(() => ({} as any)))[v.id];
-  const duracion = det?.segundos ?? v.segundos ?? null;
-  await guardarTrabajo(t, { videoId: v.id, titulo: v.title, duracion, total: duracion ? Math.max(1, Math.ceil(duracion / SEGUNDOS_POR_PARTE_TRANSCRIPCION)) : 1, estado: "transcribiendo", intentos: 0, error: "" });
+  const det = (await detallesVideos([v.id]))[v.id];
+  const duracion = det?.segundos || v.segundos || null;
+  // Sin duración (transmisión en curso o sin procesar) no se sabe cuántos tramos hay: se busca otro día.
+  if (!duracion) return null;
+  await guardarTrabajo(t, { videoId: v.id, titulo: v.title, duracion, total: Math.max(1, Math.ceil(duracion / SEGUNDOS_POR_PARTE_TRANSCRIPCION)), estado: "transcribiendo", intentos: 0, error: "" });
   return v.id;
 }
 
 /** Gemini sin saldo (prepago agotado o facturación): no es culpa de la sesión, no debe contar como intento. */
 export const esSinCredito = (m?: string) => /HTTP 402|prepayment credits are depleted/i.test(String(m || ""));
 const PAUSA_SIN_CREDITO_MS = 6 * 60 * 60 * 1000; // cada reintento recorre el registro: cada 6 horas, no cada hora
+const PAUSA_CUOTA_MS = 60 * 60 * 1000; // cuota agotada (HTTP 429): se renueva sola
+/** Motivos en que Gemini no puede seguir por ahora y que no son culpa de la sesión. */
+const esPausa = (m?: string) => esSinCredito(m) || esAgotamiento(m);
 async function pausarPorCredito(motivo: string) {
-  await escribirDoc(`${COLA}/_control`, { sinCreditoHasta: new Date(Date.now() + PAUSA_SIN_CREDITO_MS).toISOString(), sinCreditoMotivo: motivo.slice(0, 300) }).catch(() => undefined);
+  await escribirDoc(`${COLA}/_control`, { sinCreditoHasta: new Date(Date.now() + (esSinCredito(motivo) ? PAUSA_SIN_CREDITO_MS : PAUSA_CUOTA_MS)).toISOString(), sinCreditoMotivo: motivo.slice(0, 300) }).catch(() => undefined);
 }
 class SinCredito extends Error {}
 
@@ -186,7 +200,7 @@ async function recuperarErroresPorCredito(): Promise<number> {
   let n = 0;
   for (const f of filas) {
     const t = { id: f.id, ...camposAObjeto(f.datos) } as Trabajo;
-    if (!esSinCredito(t.error) || !t.videoId) continue;
+    if (!esPausa(t.error) || !t.videoId) continue;
     await guardarTrabajo(t, { estado: "transcribiendo", intentos: 0, error: "" });
     n++;
   }
@@ -197,6 +211,16 @@ async function recuperarErroresPorCredito(): Promise<number> {
 async function avanzarTranscripcion(t: Trabajo, limite: number): Promise<string> {
   const previa = await leerTranscripcion(t.videoId!);
   const partes = previa.partes.filter((p) => p?.disponible);
+  if (!t.duracion) {
+    // Trabajo antiguo guardado sin duración: se averigua antes de seguir, para no dar por completa solo una parte.
+    const seg = (await detallesVideos([t.videoId!]))[t.videoId!]?.segundos;
+    if (!seg) {
+      const intentos = (t.intentos || 0) + 1;
+      await guardarTrabajo(t, { intentos, error: "YouTube no informa la duración del video.", estado: intentos >= 3 ? "error" : "transcribiendo" });
+      return "YouTube no informa la duración del video: no se transcribe a medias.";
+    }
+    await guardarTrabajo(t, { duracion: seg, total: Math.max(1, Math.ceil(seg / SEGUNDOS_POR_PARTE_TRANSCRIPCION)) });
+  }
   const total = t.total || 1;
   let hechos = 0;
   for (let parte = 0; parte < total; parte++) {
@@ -205,7 +229,7 @@ async function avanzarTranscripcion(t: Trabajo, limite: number): Promise<string>
     const cont = await contadorDia();
     if (cont.tramos >= configuracionAuto().maxTramosDia) return `Tope diario alcanzado (${cont.tramos} tramos).`;
     const r = await transcribirParteVideo({ videoId: t.videoId!, parte, duracion: t.duracion ?? undefined, comision: t.comision, fecha: t.fecha, materia: t.tabla.join(" ") });
-    if (!r.disponible && esSinCredito(r.motivo)) {
+    if (!r.disponible && esPausa(r.motivo)) {
       await guardarTrabajo(t, { error: r.motivo || "" });
       await pausarPorCredito(r.motivo || "");
       throw new SinCredito(r.motivo || "Gemini sin saldo");
@@ -237,10 +261,10 @@ async function avanzarTranscripcion(t: Trabajo, limite: number): Promise<string>
 async function redactarInforme(t: Trabajo): Promise<string> {
   const previa = await leerTranscripcion(t.videoId!);
   const segmentos = previa.partes.filter((p) => p?.disponible).flatMap((p) => p.segmentos || []);
-  const r = await generarInformeSesion({ segmentos, tabla: t.tabla, boletines: t.boletines, comision: t.comision, fecha: t.fecha, parcial: !previa.completo });
+  const r = await generarInformeSesion({ segmentos, tabla: t.tabla, boletines: t.boletines, comision: t.comision, fecha: t.fecha, camara: t.camara, hora: t.hora, parcial: !previa.completo });
   if (r.disponible === false) {
     const motivo = (r as { motivo: string }).motivo;
-    if (esSinCredito(motivo)) { await guardarTrabajo(t, { error: motivo }); await pausarPorCredito(motivo); throw new SinCredito(motivo); }
+    if (esPausa(motivo)) { await guardarTrabajo(t, { error: motivo }); await pausarPorCredito(motivo); throw new SinCredito(motivo); }
     const intentos = (t.intentos || 0) + 1;
     await guardarTrabajo(t, { intentos, error: motivo, estado: intentos >= 3 ? "transcrita" : "informe_pendiente" });
     return `No se pudo redactar el informe: ${motivo}`;
@@ -311,7 +335,7 @@ export async function leerControl(): Promise<ControlAuto> {
 export async function fijarControl(cambios: Partial<ControlAuto>) {
   await escribirDoc(`${COLA}/_control`, cambios as any);
 }
-const SIN_TRABAJO = new Set(["nada", "tope", "inactiva", "sin_youtube", "ocupado", "sin_credito", "cuota"]);
+const SIN_TRABAJO = new Set(["nada", "tope", "inactiva", "sin_youtube", "ocupado", "sin_credito", "cuota", "error_busqueda"]);
 /** Pide el siguiente paso a la propia app (no espera el trabajo: responde al instante y sigue por detrás). */
 export async function siguientePaso(base: string): Promise<void> {
   const secreto = String(process.env.CRON_SECRET || "").trim();
@@ -328,7 +352,7 @@ export async function pasoEncadenado(baseRespaldo?: string): Promise<void> {
   const fondo = !!(r as any).historial || (Number((r as any).presentaciones || 0) > 0 && !senado.senadoSaturado);
   if (!control.activa || !r.ok || (SIN_TRABAJO.has(r.accion) && !(fondo && r.accion !== "ocupado" && r.accion !== "inactiva"))) return;
   await new Promise((res) => setTimeout(res, 5000));
-  await siguientePaso(control.base || baseRespaldo || "");
+  await siguientePaso(baseRespaldo || "");
 }
 
 export async function pasoTranscripcionAutomatica(): Promise<{ ok: boolean; accion: string; sesion?: string; detalle: string; fichas?: string[] }> {
@@ -349,7 +373,7 @@ async function pasoConBloqueo(): Promise<{ ok: boolean; accion: string; sesion?:
   const r = await pasoTranscripcion();
   // Con tiempo libre (pasos livianos), rehace el historial de un boletín con informes nuevos.
   let historial: string | undefined;
-  if (["sin_video", "nada", "tope", "ya_transcrita", "inactiva", "sin_youtube", "sin_credito"].includes(r.accion)) {
+  if (["error_busqueda", "sin_video", "nada", "tope", "ya_transcrita", "inactiva", "sin_youtube", "sin_credito"].includes(r.accion)) {
     const pend = await leerDoc(`${COLA}/_historial_pendiente`).catch(() => null);
     const lista: string[] = pend?.boletines || [];
     if (lista.length) {
@@ -360,7 +384,7 @@ async function pasoConBloqueo(): Promise<{ ok: boolean; accion: string; sesion?:
   }
   // Con tiempo libre: sesiones y asistencia de la Cámara (datos abiertos), si no se han traído en las últimas 20 horas.
   let camaraOpendata: any;
-  const LIBRES = ["sin_video", "nada", "tope", "ya_transcrita", "inactiva", "sin_youtube", "sin_credito"];
+  const LIBRES = ["error_busqueda", "sin_video", "nada", "tope", "ya_transcrita", "inactiva", "sin_youtube", "sin_credito"];
   if (!historial && LIBRES.includes(r.accion)) {
     const od: any = await leerDoc("registro_indice/opendata_camara").catch(() => null);
     const vieja = !od?.ultima || Date.now() - Date.parse(od.ultima) > 20 * 3600 * 1000 || !(Number(od?.sesiones || 0) > 0);
@@ -375,7 +399,7 @@ async function pasoConBloqueo(): Promise<{ ok: boolean; accion: string; sesion?:
   }
   // También con tiempo libre: texto de presentaciones del Senado pendientes.
   let presentaciones = 0;
-  if (!historial && !camaraOpendata && ["sin_video", "nada", "tope", "ya_transcrita", "inactiva", "sin_youtube", "sin_credito"].includes(r.accion)) presentaciones = await procesarPresentacionesPendientes(5, 90000).catch(() => 0);
+  if (!historial && !camaraOpendata && ["error_busqueda", "sin_video", "nada", "tope", "ya_transcrita", "inactiva", "sin_youtube", "sin_credito"].includes(r.accion)) presentaciones = await procesarPresentacionesPendientes(5, 90000).catch(() => 0);
   return { ...r, fichas, ...(historial ? { historial } : {}), ...(presentaciones ? { presentaciones } : {}), ...(camaraOpendata ? { camaraOpendata } : {}) };
 }
 
@@ -383,11 +407,11 @@ async function pasoTranscripcion(): Promise<{ ok: boolean; accion: string; sesio
   // Si Gemini se quedó sin saldo hace poco, no se gasta el paso: se reintenta una vez por hora.
   const ctrl: any = await leerDoc(`${COLA}/_control`).catch(() => null);
   if (ctrl?.sinCreditoHasta && Date.parse(ctrl.sinCreditoHasta) > Date.now()) {
-    return { ok: true, accion: "sin_credito", detalle: `Gemini sin saldo (prepago agotado). Se reintenta automáticamente después de ${new Date(ctrl.sinCreditoHasta).toLocaleTimeString("es-CL", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit" })}. Recarga el saldo en Google AI Studio.` };
+    return { ok: true, accion: "sin_credito", detalle: `${esSinCredito(ctrl.sinCreditoMotivo) || !ctrl.sinCreditoMotivo ? "Gemini sin saldo (prepago agotado)" : "Gemini agotó su cuota por ahora"}. Se reintenta automáticamente después de ${new Date(ctrl.sinCreditoHasta).toLocaleTimeString("es-CL", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit" })}.${esSinCredito(ctrl.sinCreditoMotivo) || !ctrl.sinCreditoMotivo ? " Recarga el saldo en Google AI Studio." : ""}` };
   }
   try { return await pasoTranscripcionConCredito(ctrl); }
   catch (e: any) {
-    if (e instanceof SinCredito) return { ok: true, accion: "sin_credito", detalle: "Gemini sin saldo (prepago agotado). Pausado 6 horas; la sesión no pierde intentos. Recarga el saldo en Google AI Studio." };
+    if (e instanceof SinCredito) return { ok: true, accion: "sin_credito", detalle: esSinCredito(e.message) ? "Gemini sin saldo (prepago agotado). Pausado 6 horas; la sesión no pierde intentos. Recarga el saldo en Google AI Studio." : "Gemini agotó su cuota por ahora. Pausado 1 hora; la sesión no pierde intentos." };
     throw e;
   }
 }
@@ -432,7 +456,8 @@ async function pasoTranscripcionConCredito(ctrl: any): Promise<{ ok: boolean; ac
   if (cont.tramos >= conf.maxTramosDia) return { ok: true, accion: "tope", detalle: `Tope diario alcanzado (${cont.tramos} de ${conf.maxTramosDia} tramos). Sigue mañana.` };
 
   // 3) Reintento de una sesión reciente cuyo video no estaba publicado; si no, una sesión nueva.
-  t = nueva ? null : await trabajoParaReintentar();
+  // Antes que eso, las que quedaron a medio buscar (un paso interrumpido).
+  t = nueva ? null : (await trabajoEnEstado("buscando_video")) || (await trabajoParaReintentar());
   if (!t) {
     const s = nueva || await siguienteSesion();
     if (!s) return { ok: true, accion: "nada", detalle: `No quedan sesiones por transcribir desde ${conf.desde}.` };
@@ -440,12 +465,16 @@ async function pasoTranscripcionConCredito(ctrl: any): Promise<{ ok: boolean; ac
       id: s.id, estado: "buscando_video", camara: s.camara, comision: s.comisionNombre, comisionId: s.comisionId, fecha: s.fecha, hora: s.hora,
       boletines: s.boletines, tabla: s.puntos.map((p) => p.texto).filter(Boolean),
     };
-    await guardarTrabajo(t, {});
   }
-  const videoId = await buscarVideo(t).catch(() => null);
+  let videoId: string | null;
+  try { videoId = await buscarVideo(t); }
+  catch (e: any) {
+    // Falla de YouTube o de la base (p. ej. cuota agotada): no significa que la sesión no tenga video. Se reintenta.
+    return { ok: true, accion: "error_busqueda", sesion: `${t.comision} ${t.fecha}`, detalle: `No se pudo buscar el video: ${e?.message || e}. Se reintentará.` };
+  }
   if (!videoId) {
     const reciente = t.fecha >= sumarDias(hoyChileISO(), -10);
-    await guardarTrabajo(t, { estado: "sin_video", reintentarDesde: reciente ? sumarDias(hoyChileISO(), 2) : "", error: "No se encontró en el canal oficial un video con la fecha de la sesión." });
+    await guardarTrabajo(t, { estado: "sin_video", reintentarDesde: reciente ? sumarDias(hoyChileISO(), 2) : "", error: "No se encontró en el canal oficial un video disponible con la fecha de la sesión." });
     return { ok: true, accion: "sin_video", sesion: `${t.comision} ${t.fecha}`, detalle: "Sin video con esa fecha en el canal oficial." };
   }
   // Si la app ya la había transcrito a mano, se aprovecha.

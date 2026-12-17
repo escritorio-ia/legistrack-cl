@@ -16,8 +16,6 @@ import {
   deleteDatasetEstadisticoFromFirestore
 } from "../services/firebaseService";
 
-const AUTOR_ACTUAL = "Ana Morales";
-
 function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
@@ -260,10 +258,11 @@ export default function DatasetUploaderPanel() {
         // estadísticas reales igual quedan guardados y disponibles.
       }
 
+      const cuenta = await fetch("/api/auth/estado").then((r) => r.json()).catch(() => null);
       const dataset: DatasetEstadistico = {
         id,
         nombre,
-        autor: AUTOR_ACTUAL,
+        autor: cuenta?.nombre || cuenta?.usuario || "No informado",
         createdAt: new Date().toISOString(),
         archivos,
         totalFilas: combinado.rows.length,
@@ -272,7 +271,7 @@ export default function DatasetUploaderPanel() {
       };
 
       setProgresoTexto("Guardando...");
-      await saveDatasetEstadisticoToFirestore(dataset);
+      if (!(await saveDatasetEstadisticoToFirestore(dataset))) throw new Error("No se pudo guardar el dataset para el equipo. Intente de nuevo.");
       setDatasets((prev) => [dataset, ...prev]);
     } catch (err: any) {
       setError(err?.message || "No fue posible procesar los archivos.");

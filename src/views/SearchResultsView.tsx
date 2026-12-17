@@ -469,8 +469,8 @@ export default function SearchResultsView({
                               <strong>Comisión donde está:</strong>{" "}
                               <span className="text-emerald-800 bg-emerald-50 border border-emerald-200/60 px-2 py-0.5 rounded-md font-extrabold text-[10px] tracking-wide uppercase">
                                 {(function() {
-                                  const cName = p.comisionActual || p.materia || "Trabajo y Previsión Social";
-                                  return /^comisi[oó]n/i.test(cName) ? cName : `Comisión de ${cName}`;
+                                  const cName = p.comisionActual || "No informada";
+                                  return /^(comisi[oó]n|no informad)/i.test(cName) ? cName : `Comisión de ${cName}`;
                                 })()}
                               </span>
                             </span>
@@ -479,7 +479,7 @@ export default function SearchResultsView({
                               <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0"></span>
                               <strong>Corporación:</strong>{" "}
                               <span className="text-indigo-800 bg-indigo-50 border border-indigo-200/60 px-2 py-0.5 rounded-md font-extrabold text-[10px] tracking-wide uppercase">
-                                {p.camaraOrigen || "Cámara de Diputados"}
+                                {p.camaraOrigen || "No informada"}
                               </span>
                             </span>
                           </div>
@@ -704,12 +704,14 @@ export default function SearchResultsView({
                               <Calendar className="w-3.5 h-3.5" /> {doc.fecha}
                             </span>
                           )}
-                          <button
-                            onClick={() => alert(`Abriendo visor de informe legislativo para: ${doc.titulo}`)}
-                            className="bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 px-3 py-1.5 rounded-lg text-[10px] font-bold text-slate-600 hover:text-indigo-700 transition"
-                          >
-                            Ver Informe
-                          </button>
+                          {doc.url && (
+                            <a
+                              href={doc.url} target="_blank" rel="noopener noreferrer"
+                              className="bg-slate-50 hover:bg-indigo-50 border border-slate-200 hover:border-indigo-200 px-3 py-1.5 rounded-lg text-[10px] font-bold text-slate-600 hover:text-indigo-700 transition"
+                            >
+                              Ver Informe
+                            </a>
+                          )}
                         </div>
                       </div>
                     ))}

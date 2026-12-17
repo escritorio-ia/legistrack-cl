@@ -4,18 +4,19 @@
  */
 import { clavesDisponibles, apartarClave, esAgotamiento } from "./geminiClaves";
 import { InformeSesion, SegmentoInforme, ResultadoOficialSesion, transcripcionParaPrompt, validarInforme } from "../../src/utils/informeSesion";
-import { sesionRegistradaPorFecha, fechaISO as fechaRegistroISO } from "./registroSesionesService";
+import { sesionRegistradaPorFecha, elegirSesion, fechaISO as fechaRegistroISO } from "./registroSesionesService";
 import { actasDeFecha } from "./actasCamaraService";
 
 const MAX_CARACTERES = 700_000;
 
 /** Registro oficial de la sesión (resultado de la comisión, detalle por punto, invitados), si existe. */
-async function resultadoOficial(comision: string, fecha: string, hora?: string): Promise<ResultadoOficialSesion | null> {
-  const normC = (x: string) => String(x || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\b(comision|de|del|la|el|y)\b/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+async function resultadoOficial(comision: string, fecha: string, hora?: string | null, camara?: string): Promise<ResultadoOficialSesion | null> {
   let base: ResultadoOficialSesion | null = null;
+  let camaraSesion = camara || "";
   try {
-    const s = await sesionRegistradaPorFecha(comision, fecha, hora);
+    const s = await sesionRegistradaPorFecha(comision, fecha, hora, camara);
     if (s) {
+      camaraSesion = s.camara;
       const puntos = s.puntos.map((p: any) => ({ numero: p.numero, texto: p.texto, acuerdos: p.acuerdos || null, invitados: p.invitados || null, asistentes: p.asistentes || null }));
       base = { fuentes: s.fuentes, resultado: s.resultado, invitados: s.invitados, puntos, enlaces: s.enlaces };
     }
@@ -23,8 +24,10 @@ async function resultadoOficial(comision: string, fecha: string, hora?: string):
   // Acta oficial de la Cámara (si la extensión la envió).
   try {
     const iso = /^\d{4}-\d{2}-\d{2}$/.test(fecha) ? fecha : fechaRegistroISO(fecha);
-    const objetivo = normC(comision);
-    const acta = iso ? (await actasDeFecha(iso)).find((a) => { const n = normC(a.comision); return n && objetivo && (n.includes(objetivo) || objetivo.includes(n)); }) : undefined;
+    // Las actas guardadas son solo de la Cámara: no se usan en una sesión del Senado ni si no se sabe la cámara.
+    const acta = iso && camaraSesion === "Cámara"
+      ? elegirSesion((await actasDeFecha(iso)).filter((a) => a.texto).map((a) => ({ ...a, camara: "Cámara" as const, comisionNombre: a.comision, hora: a.hora || null })), comision, { hora })
+      : null;
     if (acta) {
       base = base || { fuentes: [], resultado: null, invitados: null, puntos: [], enlaces: [] };
       base.acta = acta.texto.slice(0, 40000);
@@ -164,7 +167,7 @@ async function modelosGemini(apiKey: string): Promise<string[]> {
 }
 const esperar = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-type ParamsInforme = { segmentos: SegmentoInforme[]; tabla: string[]; boletines: string[]; comision: string; fecha: string; parcial: boolean };
+type ParamsInforme = { segmentos: SegmentoInforme[]; tabla: string[]; boletines: string[]; comision: string; fecha: string; parcial: boolean; camara?: string; hora?: string | null };
 export async function generarInformeSesion(p: ParamsInforme): Promise<{ disponible: true; informe: InformeSesion } | { disponible: false; motivo: string }> {
   const claves = clavesDisponibles(false);
   const { openaiConfigurado } = await import("./openaiService");
@@ -202,7 +205,7 @@ async function generarInformeSesionOpenAI(p: ParamsInforme): Promise<{ disponibl
   if (segmentos.length < 5) return { disponible: false, motivo: "La transcripción tiene muy poco texto para redactar un informe." };
   const transcripcion = transcripcionParaPrompt(segmentos);
   if (transcripcion.length > MAX_CARACTERES) return { disponible: false, motivo: "La transcripción excede el tamaño que se puede procesar en una sola consulta." };
-  const oficial = await resultadoOficial(p.comision, p.fecha);
+  const oficial = await resultadoOficial(p.comision, p.fecha, p.hora, p.camara);
   const { openaiJSON } = await import("./openaiService");
   const r = await openaiJSON(prompt({ comision: p.comision, fecha: p.fecha, tabla: p.tabla || [], boletines: p.boletines || [], transcripcion, oficial }), ESQUEMA, { maxTokens: 32000, presupuestoMs: 160_000 });
   if (r.ok === false) return { disponible: false, motivo: r.motivo };
@@ -217,7 +220,7 @@ async function generarInformeSesionConClave(p: ParamsInforme, apiKey: string, pr
   let transcripcion = transcripcionParaPrompt(segmentos);
   if (transcripcion.length > MAX_CARACTERES) return { disponible: false, motivo: "La transcripción excede el tamaño que se puede procesar en una sola consulta." };
 
-  const oficial = await resultadoOficial(p.comision, p.fecha);
+  const oficial = await resultadoOficial(p.comision, p.fecha, p.hora, p.camara);
   const candidatos = await modelosGemini(apiKey);
   const errores: string[] = [];
   const limite = Date.now() + presupuestoMs;
@@ -366,9 +369,9 @@ REGISTRO OFICIAL Y ACTA DE LA SESIÓN:
 ${bloqueOficial(p.oficial)}`;
 }
 
-export async function generarInformeDesdeActa(p: { comision: string; fecha: string; hora?: string; tabla: string[]; boletines: string[] }):
+export async function generarInformeDesdeActa(p: { comision: string; fecha: string; hora?: string; camara?: string; tabla: string[]; boletines: string[] }):
   Promise<{ disponible: true; informe: InformeSesion; actaUrl?: string } | { disponible: false; motivo: string }> {
-  const oficial = await resultadoOficial(p.comision, p.fecha, p.hora);
+  const oficial = await resultadoOficial(p.comision, p.fecha, p.hora, p.camara || "Cámara");
   if (!oficial?.acta || oficial.acta.length < 400) return { disponible: false, motivo: "Esta sesión no tiene el acta oficial guardada (la envía la extensión al recorrer las sesiones de la Cámara)." };
   const r = await geminiJSON(promptActa({ comision: p.comision, fecha: p.fecha, tabla: p.tabla || [], boletines: p.boletines || [], oficial }), ESQUEMA, { maxTokens: 24000, presupuestoMs: 200_000 });
   if (r.ok === false) return { disponible: false, motivo: `No se pudo redactar el informe desde el acta. ${(r as any).motivo}` };

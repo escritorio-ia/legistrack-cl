@@ -39,6 +39,11 @@ export async function obtenerUsuario(correo: string): Promise<(Usuario & { hash:
   const d: any = await leerDoc(`usuarios/${idUsuario(correo)}`).catch(() => null);
   return d?.correo ? { ...publico(d), hash: String(d.hash || "") } : null;
 }
+/** Si la cuenta existe y está activa, y su rol. A diferencia de obtenerUsuario, una falla de lectura se lanza. */
+export async function estadoUsuario(correo: string): Promise<{ activo: boolean; rol: Rol } | null> {
+  const d: any = await leerDoc(`usuarios/${idUsuario(correo)}`);
+  return d?.correo ? { activo: d.activo !== false, rol: d.rol === "admin" ? "admin" : "analista" } : null;
+}
 export async function listarUsuarios(): Promise<Usuario[]> {
   const filas = await consultar({ from: [{ collectionId: "usuarios" }], select: { fields: ["correo", "nombre", "rol", "activo", "debeCambiar", "creado", "creadoPor", "ultimoIngreso"].map((f) => ({ fieldPath: f })) }, limit: 500 });
   return filas.map((f) => publico(camposAObjeto(f.datos))).sort((a, b) => a.nombre.localeCompare(b.nombre));

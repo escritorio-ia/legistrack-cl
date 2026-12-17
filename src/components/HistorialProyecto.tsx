@@ -231,6 +231,7 @@ export default function HistorialProyecto({ proyecto, ficha, fichaCargando, info
             : actual?.pendientes?.[0] ? <><p className="text-[15px] font-bold mt-0.5 leading-snug line-clamp-2">{actual.pendientes[0].replace(/\s*\(bolet[ií]n.*$/i, "")}</p><p className="text-xs text-slate-600">Sin citación próxima registrada</p></>
             : <p className="text-[15px] text-slate-500 mt-0.5">Sin citación próxima registrada</p>}</div>
       </div>
+      {(h as any)?.aviso && <p className="mt-2 text-xs text-amber-800">{(h as any).aviso}</p>}
       {avisoCritico && (
         <div className="mt-2.5 flex gap-2 items-start text-[13px] bg-amber-50 border border-amber-200 rounded-xl px-3 py-2"><AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" /><span><b>Punto crítico:</b> {avisoCritico}</span></div>
       )}

@@ -10,34 +10,40 @@ import { TODAS_COMISIONES_DETALLE, getProyectosForComision } from "../data/comis
 // servidor registra aquí con registrarIndiceOficial(); el estado y la tramitación salen de la ficha oficial de cada uno.
 
 /**
- * Standard mapping of Chilean bulletin suffixes (-XX) to thematic commissions and subject areas.
+ * Sufijo del boletín (-XX) -> materia y comisión de ingreso, según los proyectos radicados en cada comisión en el
+ * listado oficial. Los sufijos con muy pocos proyectos, o repartidos entre comisiones (20, 23, 26, 27, 32, 36), quedan
+ * fuera: se muestran «Sin clasificar». La comisión de ingreso no es la comisión donde el proyecto está hoy.
  */
 export const MATERIA_COMISION_MAP: Record<string, { comision: string; materia: string }> = {
-  "07": { comision: "Comisión de Constitución, Legislación, Justicia y Reglamento", materia: "Derecho Constitucional y Justicia" },
-  "13": { comision: "Comisión de Trabajo y Previsión Social", materia: "Legislación Laboral y Previsión Social" },
-  "05": { comision: "Comisión de Hacienda", materia: "Finanzas Públicas y Tributación" },
-  "11": { comision: "Comisión de Seguridad Ciudadana", materia: "Seguridad Pública y Orden Institucional" },
-  "25": { comision: "Comisión de Seguridad Pública", materia: "Seguridad Pública y Lucha contra el Crimen" },
-  "04": { comision: "Comisión de Educación", materia: "Educación y Formación Técnico-Profesional" },
-  "15": { comision: "Comisión de Salud", materia: "Salud Pública y Medicamentos" },
-  "19": { comision: "Comisión de Defensa Nacional", materia: "Defensa Nacional y Fuerzas Armadas" },
-  "12": { comision: "Comisión de Medio Ambiente y Recursos Naturales", materia: "Medio Ambiente y Cambio Climático" },
-  "14": { comision: "Comisión de Vivienda, Desarrollo Urbano y Bienes Nacionales", materia: "Vivienda, Urbanismo y Territorio" },
-  "06": { comision: "Comisión de Gobierno Interior, Nacionalidad, Ciudadanía y Regionalización", materia: "Gobierno Interior y Descentralización" },
-  "08": { comision: "Comisión de Relaciones Exteriores, Asuntos Interparlamentarios e Integración Latinoamericana", materia: "Relaciones Internacionales y Tratados" },
-  "09": { comision: "Comisión de Obras Públicas, Transportes y Telecomunicaciones", materia: "Transportes, Infraestructura y Telecomunicaciones" },
-  "10": { comision: "Comisión de Agricultura, Silvicultura y Desarrollo Rural", materia: "Agricultura, Silvicultura y Riego" },
-  "02": { comision: "Comisión de Minería y Energía", materia: "Minería, Energías Renovables y Recursos Naturales" },
+  "01": { comision: "Comisión de Agricultura, Silvicultura y Desarrollo Rural", materia: "Agricultura, Silvicultura y Desarrollo Rural" },
+  "02": { comision: "Comisión de Defensa Nacional", materia: "Defensa Nacional y Fuerzas Armadas" },
   "03": { comision: "Comisión de Economía, Fomento; Micro, Pequeña y Mediana Empresa, Protección de los Consumidores y Turismo", materia: "Economía y Fomento Productivo" },
+  "04": { comision: "Comisión de Educación", materia: "Educación y Formación Técnico-Profesional" },
+  "05": { comision: "Comisión de Hacienda", materia: "Finanzas Públicas y Tributación" },
+  "06": { comision: "Comisión de Gobierno Interior, Nacionalidad, Ciudadanía y Regionalización", materia: "Gobierno Interior y Descentralización" },
+  "07": { comision: "Comisión de Constitución, Legislación, Justicia y Reglamento", materia: "Derecho Constitucional y Justicia" },
+  "08": { comision: "Comisión de Minería y Energía", materia: "Minería y Energía" },
+  "09": { comision: "Comisión de Obras Públicas, Transportes y Telecomunicaciones", materia: "Obras Públicas" },
+  "10": { comision: "Comisión de Relaciones Exteriores, Asuntos Interparlamentarios e Integración Latinoamericana", materia: "Relaciones Internacionales y Tratados" },
+  "11": { comision: "Comisión de Salud", materia: "Salud Pública y Medicamentos" },
+  "12": { comision: "Comisión de Medio Ambiente y Recursos Naturales", materia: "Medio Ambiente y Cambio Climático" },
+  "13": { comision: "Comisión de Trabajo y Previsión Social", materia: "Legislación Laboral y Previsión Social" },
+  "14": { comision: "Comisión de Vivienda, Desarrollo Urbano y Bienes Nacionales", materia: "Vivienda, Urbanismo y Territorio" },
+  "15": { comision: "Comisión de Obras Públicas, Transportes y Telecomunicaciones", materia: "Transportes y Telecomunicaciones" },
+  "16": { comision: "Comisión de Régimen Interno y Administración", materia: "Régimen Interno del Congreso" },
   "17": { comision: "Comisión de Derechos Humanos y Pueblos Originarios", materia: "Derechos Humanos y Pueblos Originarios" },
-  "18": { comision: "Comisión de Deportes y Recreación", materia: "Deportes y Actividad Física" },
-  "20": { comision: "Comisión de Recursos Hídricos y Desertificación", materia: "Recursos Hídricos y Aguas" },
-  "21": { comision: "Comisión de Pesca, Acuicultura e Intereses Marítimos", materia: "Pesca y Acuicultura" },
-  "24": { comision: "Comisión de Pesca, Acuicultura e Intereses Marítimos", materia: "Pesca, Acuicultura e Intereses Marítimos" },
-  "34": { comision: "Comisión de Mujeres y Equidad de Género", materia: "Mujeres, Equidad de Género y Cuidados" },
-  "35": { comision: "Comisión de Personas Mayores y Discapacidad", materia: "Personas Mayores, Dependencia e Inclusión" },
-  "36": { comision: "Comisión de Futuro, Ciencias, Tecnología, Conocimiento e Innovación", materia: "Ciencia, Inteligencia Artificial e Innovación" },
-  "00": { comision: "Comisión Especial Mixta de Presupuestos", materia: "Normativa General" }
+  "18": { comision: "Comisión de la Familia", materia: "Familia" },
+  "19": { comision: "Comisión de Futuro, Ciencias, Tecnología, Conocimiento e Innovación", materia: "Ciencia, Tecnología e Innovación" },
+  "21": { comision: "Comisión de Pesca, Acuicultura e Intereses Marítimos", materia: "Pesca, Acuicultura e Intereses Marítimos" },
+  "22": { comision: "Comisión de Bomberos", materia: "Bomberos" },
+  "24": { comision: "Comisión de Cultura, Artes y Comunicaciones", materia: "Cultura, Artes y Comunicaciones" },
+  "25": { comision: "Comisión de Seguridad Ciudadana", materia: "Seguridad Pública" },
+  "29": { comision: "Comisión de Deportes y Recreación", materia: "Deportes y Actividad Física" },
+  "31": { comision: "Comisión de Desarrollo Social, Superación de la Pobreza y Planificación", materia: "Desarrollo Social y Superación de la Pobreza" },
+  "33": { comision: "Comisión de Recursos Hídricos y Desertificación", materia: "Recursos Hídricos y Desertificación" },
+  "34": { comision: "Comisión de Mujeres y Equidad de Género", materia: "Mujeres y Equidad de Género" },
+  "35": { comision: "Comisión de Personas Mayores y Discapacidad", materia: "Personas Mayores y Discapacidad" },
+  "37": { comision: "Comisión de Cultura, Patrimonio, Artes, Deportes y Recreación del Senado", materia: "Cultura y Patrimonio" }
 };
 
 export function cleanBulletin(id: string): string {
@@ -185,10 +191,10 @@ export function generateDynamicProyecto(id: string): Proyecto {
     fechaIngreso: "",
     materia: "Sin información",
     autores: "No disponible",
-    iniciativa: "Moción",
+    iniciativa: "No informado",
     patrocinantes: 0,
     urgencia: "No informada",
-    camaraOrigen: "Diputados",
+    camaraOrigen: "No informado",
     comisionActual: "Sin información",
     comisionesHistoricas: [],
     linkCongreso: urlSenado,

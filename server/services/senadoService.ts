@@ -449,7 +449,7 @@ export function proyectoDesdeXmlSenado(xml: string, digits: string): Proyecto | 
   const mapeoSufijo = MATERIA_COMISION_MAP[sufijo];
   const materia = mapeoSufijo ? mapeoSufijo.materia : "Sin clasificar";
 
-  let comisionActual = mapeoSufijo ? mapeoSufijo.comision : "No informada";
+  let comisionActual = "No informada"; // la da la ficha (subetapa); el sufijo solo indica la comisión de ingreso
   let siguienteSesion: string | undefined = undefined;
 
   if (subetapa) {
@@ -735,8 +735,8 @@ export function listadoToProyecto(item: ProyectoListado): Proyecto {
     materia,
     urgencia: "No informada", // el listado no informa la urgencia
     patrocinantes: 0,
-    iniciativa: "Moción",
-    comisionActual: mapeo ? mapeo.comision : "No informada",
+    iniciativa: "No informado", // el listado no distingue mensaje de moción
+    comisionActual: "No informada",
     diasTramitacion: dias,
     timeline: [],
     documentos: [],
@@ -894,7 +894,7 @@ export async function fetchSenadoComisionProyectosLive(
               etapa: stage,
               fechaIngreso: fecha,
               materia: comisionNombre,
-              iniciativa: "Moción", // el listado no distingue mensaje/moción; ver ficha oficial
+              iniciativa: "No informado", // el listado no distingue mensaje/moción; ver ficha oficial
               patrocinantes: 0,
               urgencia: "No informada", // el listado no informa la urgencia
               camaraOrigen: "No informado",
@@ -960,7 +960,7 @@ export function proyectosDesdeFilasTramitacion(filas: { fecha: string; boletin: 
     id: f.boletin, titulo: f.titulo,
     resumen: `Proyecto de ley radicado en la ${comisionNombre} según el listado oficial de tramitación.`,
     estado: f.estado || "No informado", etapa: "Ver ficha oficial", fechaIngreso: f.fecha, materia: comisionNombre,
-    iniciativa: "Moción", patrocinantes: 0, urgencia: "No informada", camaraOrigen: "No informado", comisionActual: comisionNombre,
+    iniciativa: "No informado", patrocinantes: 0, urgencia: "No informada", camaraOrigen: "No informado", comisionActual: comisionNombre,
     linkCongreso: `https://tramitacion.senado.cl/appsenado/index.php?mo=tramitacion&ac=boletin_x_fecha&comiid=${comiid}`,
     timeline: [], votaciones: [],
     documentos: [{ id: `doc-${f.boletin}-1`, titulo: `Ficha de Tramitación Oficial (Boletín ${f.boletin})`, tipo: "Ficha Oficial", fecha: f.fecha, url: `https://tramitacion.senado.cl/appsenado/templates/tramitacion/index.php?boletin_ini=${f.boletin.split("-")[0]}` }],
@@ -1465,10 +1465,16 @@ export async function importarSesionesSenado(idComision: string, filas: any[]): 
     lugar: String(f.LUGAR || "").trim(), materia: String(f.MATERIA || "").trim(), fracasada: /^s[ií]/i.test(String(f.FRACASADA || ""))
   }));
   if (sesiones.length === 0) throw new Error("No llegaron sesiones.");
+  // La extensión envía solo las más recientes: se suman a las guardadas (si no se pueden leer, no se escribe encima).
+  const prev = await fetch(FS_SES(idComision), { signal: AbortSignal.timeout(10000) });
+  if (!prev.ok && prev.status !== 404) throw new Error(`No se pudieron leer las sesiones guardadas (HTTP ${prev.status}).`);
+  const guardadas: SesionSenadoLista[] = prev.ok ? JSON.parse(((await prev.json()) as any)?.fields?.payload?.stringValue || "[]") : [];
+  const nuevas = new Set(sesiones.map((s) => s.idSesion));
+  const todas = [...sesiones, ...guardadas.filter((s) => !nuevas.has(Number(s.idSesion)))].sort((a, b) => b.idSesion - a.idSesion);
   const r = await fetch(FS_SES(idComision), {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ fields: { payload: { stringValue: JSON.stringify(sesiones) }, actualizado: { stringValue: new Date().toISOString() } } }),
+    body: JSON.stringify({ fields: { payload: { stringValue: JSON.stringify(todas) }, actualizado: { stringValue: new Date().toISOString() } } }),
     signal: AbortSignal.timeout(10000)
   });
   if (!r.ok) throw new Error(`Firestore respondió HTTP ${r.status}`);

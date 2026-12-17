@@ -27,17 +27,19 @@ async function enviarSesionesDeLaPagina(prmID) {
   const aviso = document.createElement("div");
   aviso.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:99999;background:#0f172a;color:#fff;padding:10px 14px;border-radius:10px;font:600 13px system-ui;box-shadow:0 4px 16px rgba(0,0,0,.3);max-width:360px";
   document.body.appendChild(aviso);
-  const texto = async (u) => { try { const r = await fetch(u); return r.ok ? await r.text() : ""; } catch { return ""; } };
+  // Partes de la sesión que existen en la página pero no se pudieron leer: la sesión se envía igual y se repite después.
+  let faltantes = [];
+  const texto = async (u, parte) => { try { const r = await fetch(u); if (r.ok) return await r.text(); } catch { /* se anota abajo */ } faltantes.push(parte); return ""; };
   const pdf = async (id, tipo) => {
     if (!id) return "";
     try {
       const r = await fetch(`/verDoc.aspx?prmID=${id}&prmTipo=${tipo}`);
-      if (!r.ok) return "";
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const bytes = new Uint8Array(await r.arrayBuffer());
       let bin = "";
       for (let k = 0; k < bytes.length; k += 0x8000) bin += String.fromCharCode.apply(null, bytes.subarray(k, k + 0x8000));
       return btoa(bin);
-    } catch { return ""; }
+    } catch { faltantes.push(tipo.endsWith("ACTA") ? "acta" : "cuenta"); return ""; }
   };
   const textoPrincipal = (html) => {
     const d = document.createElement("div");
@@ -50,13 +52,14 @@ async function enviarSesionesDeLaPagina(prmID) {
   for (const [i, s] of pendientes.entries()) {
     chrome.runtime.sendMessage({ tipo: "recorrido-latido" }).catch(() => {});
     aviso.textContent = `Legislación++: enviando sesión N° ${s.numero} (${i + 1} de ${pendientes.length}): citación, cuenta, asistencia, acta, votación y resultado…`;
+    faltantes = [];
     const base = `/legislacion/comisiones`;
     const q = `prmId=${prmID}&prmIdSesion=${s.sesionId}`;
     const [citacionHtml, resultadoHtml, votacionesHtml, asistenciaHtml, actaBase64, cuentaBase64] = await Promise.all([
-      texto(`${base}/citacion_detalle.aspx?${q}`),
-      s.resultado ? texto(`${base}/resultado_detalle.aspx?${q}`) : "",
-      s.votacion ? texto(`${base}/votaciones_sesion.aspx?${q}`) : "",
-      s.asistencia ? texto(`${base}/asistencia.aspx?${q}`) : "",
+      texto(`${base}/citacion_detalle.aspx?${q}`, "citación"),
+      s.resultado ? texto(`${base}/resultado_detalle.aspx?${q}`, "resultado") : "",
+      s.votacion ? texto(`${base}/votaciones_sesion.aspx?${q}`, "votación") : "",
+      s.asistencia ? texto(`${base}/asistencia.aspx?${q}`, "asistencia") : "",
       pdf(s.actaDocId, "DOCUMENTO_COMISIONSESIONACTA"),
       pdf(s.cuentaDocId, "DOCUMENTO_COMISIONSESIONCUENTA"),
     ]);
@@ -67,12 +70,12 @@ async function enviarSesionesDeLaPagina(prmID) {
       asistenciaTexto: asistenciaHtml ? textoPrincipal(asistenciaHtml) : "",
       actaDocId: s.actaDocId, actaBase64, cuentaDocId: s.cuentaDocId, cuentaBase64,
     } }).catch((e) => ({ ok: false, error: e.message }));
-    if (resp?.ok) {
+    if (resp?.ok && !faltantes.length) {
       ok++;
       sesionesCamaraEnviadas.push(firma(s));
       await chrome.storage.local.set({ sesionesCamaraEnviadas: sesionesCamaraEnviadas.slice(-5000) });
     } else {
-      err = resp?.error || "sin respuesta";
+      err = resp?.ok ? `no se pudo leer: ${faltantes.join(", ")}` : resp?.error || "sin respuesta";
       sesionesCamaraFallidas[firma(s)] = (sesionesCamaraFallidas[firma(s)] || 0) + 1;
       await chrome.storage.local.set({ sesionesCamaraFallidas });
     }

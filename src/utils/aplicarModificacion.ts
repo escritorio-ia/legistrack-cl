@@ -60,10 +60,20 @@ export function aplicarModificacion(textoArticulo: string, instruccion: string):
     return alc.ini + o[0];
   };
 
+  // Solo se aplica una instrucción con un único cambio: si trae varios, aplicar uno daría un texto equivocado.
+  const fuera = sinTildes(instr.replace(/["“”«»][^"“”«»]+["“”«»]/g, " § "));
+  const verbos = fuera.match(/\b(reemplaz|sustitu|suprim|elimin|intercal|agreg|incorpor|anad)[a-z]*/g) || [];
+  if (verbos.length !== 1) return { ok: false, motivo: verbos.length ? "La instrucción contiene más de un cambio." : "Este tipo de instrucción no se aplica automáticamente." };
+  const verbo = verbos[0] || "";
+  const inserta = /^(intercal|agreg|incorpor|anad)/.test(verbo);
+  const noClara = { ok: false as const, motivo: "La instrucción cita más textos de los esperados: no se puede saber con exactitud cuál es el cambio." };
+
   // Intercálase / agrégase … entre las palabras "A" y "B" … "X"
-  if (/\bentre\b/.test(i) && q.length >= 3 && /intercal|agreg|incorpor|anad/.test(i)) {
-    const [a, b] = q;
-    const x = q[q.length - 1];
+  if (inserta && /\bentre\b/.test(fuera)) {
+    if (q.length !== 3 || !/\bentre\b[^§]*§[^§]*\by\b[^§]*§/.test(fuera)) return noClara;
+    // El texto nuevo puede ir después ("entre A y B, X") o antes ("X entre A y B").
+    const nuevoPrimero = fuera.indexOf("§") < fuera.search(/\bentre\b/);
+    const [a, b, x] = nuevoPrimero ? [q[1], q[2], q[0]] : q;
     const pa = unica(a);
     if (typeof pa === "string") return { ok: false, motivo: pa };
     const finA = pa + a.length;
@@ -77,31 +87,47 @@ export function aplicarModificacion(textoArticulo: string, instruccion: string):
   }
 
   // Reemplázase / sustitúyese "A" por "X"
-  if (/reemplaz|sustitu/.test(i) && q.length >= 2 && /\bpor\b/.test(i)) {
-    const [a, x] = [q[0], q[q.length - 1]];
+  if (/^(reemplaz|sustitu)/.test(verbo)) {
+    if (q.length !== 2 || !/§[^§]*\bpor\b[^§]*§/.test(fuera)) return noClara;
+    const [a, x] = q;
     const pa = unica(a);
     if (typeof pa === "string") return { ok: false, motivo: pa };
     return armar(pa, pa + a.length, x, a);
   }
 
   // Suprímese / elimínase "A"
-  if (/suprim|elimin/.test(i) && q.length >= 1) {
+  if (/^(suprim|elimin)/.test(verbo)) {
+    if (q.length !== 1) return noClara;
     const a = q[0];
     const pa = unica(a);
     if (typeof pa === "string") return { ok: false, motivo: pa };
     return armar(pa, pa + a.length, "", a);
   }
 
+  // Agrégase … a continuación de / después de / antes de la palabra "A" … "X" (en cualquier orden)
+  const ancla = fuera.match(/\b(a continuacion de|despues de|luego de|seguidamente de|tras|antes de)l?\b(\s+(la|el|las|los|palabra|palabras|frase|expresion|expresiones|termino|vocablo|guarismo|numero|oracion|locucion))*\s*§/);
+  if (inserta && ancla) {
+    if (q.length !== 2) return noClara;
+    const k = (fuera.slice(0, (ancla.index || 0) + ancla[0].length).match(/§/g) || []).length - 1;
+    const a = q[k], x = q[1 - k].trim();
+    const pa = unica(a);
+    if (typeof pa === "string") return { ok: false, motivo: pa };
+    if (ancla[1] === "antes de") return armar(pa, pa, `${x} `);
+    const fin = pa + a.length;
+    return armar(fin, fin, /^[,;:.)]/.test(x) ? x : ` ${x}`);
+  }
+
   // Incorpórase / agrégase … luego del punto y seguido / al final / luego del punto aparte … "X"
-  if (/incorpor|agreg|anad|intercal/.test(i) && q.length >= 1) {
-    const x = q[q.length - 1].trim();
-    if (/punto (y )?seguido/.test(i)) {
+  if (inserta && q.length > 0) {
+    if (q.length !== 1) return noClara;
+    const x = q[0].trim();
+    if (/punto (y )?seguido/.test(fuera)) {
       const puntos = Array.from(tramo.matchAll(/\.\s+(?=[A-ZÁÉÍÓÚÑ])/g));
       if (puntos.length !== 1) return { ok: false, motivo: puntos.length ? `El inciso tiene ${puntos.length} puntos seguidos: no se puede saber con exactitud después de cuál va la oración.` : "El inciso no tiene un punto seguido." };
       const p = alc.ini + (puntos[0].index || 0) + 1;
       return { ok: true, partes: [{ t: texto.slice(0, p), tipo: "igual" }, { t: ` ${x}.`, tipo: "ins" }, { t: texto.slice(p), tipo: "igual" }].filter((y) => y.t) as Parte[] };
     }
-    if (/punto (y )?aparte|al final|a continuacion|final del/.test(i) && (alc.ini > 0 || alc.fin < texto.length || /articulo/.test(i))) {
+    if (/punto (y )?aparte|al final|a continuacion|final del/.test(fuera) && (alc.ini > 0 || alc.fin < texto.length || /articulo/.test(i))) {
       const p = alc.fin;
       return { ok: true, partes: [{ t: texto.slice(0, p), tipo: "igual" }, { t: ` ${x}`, tipo: "ins" }, { t: texto.slice(p), tipo: "igual" }].filter((y) => y.t) as Parte[] };
     }

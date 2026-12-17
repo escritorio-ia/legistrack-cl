@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { escaparProfundo } from "../utils/escaparHtml";
+import { idComisionPorNombre } from "../utils/comisionPorNombre";
 import ResumenComisionPanel from "../components/ResumenComisionPanel";
 import { aplicarModificacion } from "../utils/aplicarModificacion";
 import ProyectosRelacionados from "../components/ProyectosRelacionados";
@@ -638,7 +640,10 @@ export default function ProyectoDetailView({
   }
 
   function handleDownloadMinutaWord() {
-    if (!proyecto) return;
+    // Los textos vienen de fuentes externas y de la IA: se escapan antes de armar el documento.
+    if (proyecto) descargarMinutaWord(escaparProfundo(proyecto), escaparProfundo(fichaVista));
+  }
+  function descargarMinutaWord(proyecto: Proyecto, fichaVista: any) {
     // Sin valores supuestos: si la ficha oficial no informa quórum o ficha técnica, se dice así.
     const quorum = proyecto.quorum || {
       tipo: "No informado en la ficha",
@@ -693,7 +698,7 @@ export default function ProyectoDetailView({
             <td><strong>Quórum Constitucional:</strong> ${quorum.tipo}</td>
           </tr>
           <tr>
-            <td colspan="2"><strong>Autores / Patrocinantes:</strong> ${proyecto.autores || (proyecto.iniciativa === 'Mensaje' ? 'S.E. el Presidente de la República' : 'Diputados / Senadores')}</td>
+            <td colspan="2"><strong>Autores / Patrocinantes:</strong> ${proyecto.autores || (proyecto.iniciativa === 'Mensaje' ? 'S.E. el Presidente de la República' : 'No informado')}</td>
           </tr>
         </table>
 
@@ -1101,7 +1106,7 @@ export default function ProyectoDetailView({
               className="text-xs font-bold text-slate-900 hover:text-blue-700 cursor-pointer inline-flex items-center gap-1"
               title="Ver listado de autores"
             >
-              <span>Moción</span>
+              <span>{proyecto.iniciativa === "Moción" ? "Moción" : "No informada"}</span>
               <ChevronDown className={`w-3 h-3 text-slate-400 transition-transform ${showAutoresPopover ? "rotate-180" : ""}`} />
             </button>
           )}
@@ -1111,7 +1116,7 @@ export default function ProyectoDetailView({
               <div className="fixed inset-0 z-40" onClick={() => setShowAutoresPopover(false)} />
               <div className="absolute top-full mt-2 left-1/2 -translate-x-1/2 z-50 w-64 bg-white border border-slate-200 rounded-xl shadow-lg p-3.5 text-left animate-fade-in">
                 <p className="text-[9px] uppercase font-extrabold tracking-wider text-slate-400 mb-2">
-                  Autores de la Moción ({proyecto.patrocinantes || (proyecto.autores ? proyecto.autores.split(",").length : 0) || 0} parlamentario{(proyecto.patrocinantes || 0) === 1 ? "" : "s"})
+                  Autores ({proyecto.patrocinantes || (proyecto.autores ? proyecto.autores.split(",").length : 0) || 0} parlamentario{(proyecto.patrocinantes || 0) === 1 ? "" : "s"})
                 </p>
                 {proyecto.autores ? (
                   <ul className="flex flex-col gap-1.5">
@@ -1412,7 +1417,7 @@ export default function ProyectoDetailView({
                     </div>
                     <div className="flex flex-col gap-0.5">
                       <span className="text-slate-400 font-semibold uppercase text-[9px]">Tipo de Tramitación</span>
-                      <span className="text-slate-700 font-bold">Ordinaria</span>
+                      <span className="text-slate-700 font-bold">No informado</span>
                     </div>
                     <div className="flex flex-col gap-0.5">
                       <span className="text-slate-400 font-semibold uppercase text-[9px]">Iniciativa parlamentaria</span>
@@ -1420,9 +1425,9 @@ export default function ProyectoDetailView({
                         {proyecto.iniciativa}
                         {proyecto.iniciativa === "Moción" ? (
                           <span className="block text-[11px] text-slate-500 font-normal mt-1 leading-relaxed text-wrap max-w-sm">
-                            (Autores: <span className="font-bold text-slate-700">{proyecto.autores || "Diputados / Senadores autores"}</span>)
+                            (Autores: <span className="font-bold text-slate-700">{proyecto.autores || "No informado"}</span>)
                           </span>
-                        ) : (proyecto.iniciativa === "Mensaje" || !proyecto.iniciativa) ? (
+                        ) : proyecto.iniciativa === "Mensaje" ? (
                           <span className="block text-[11px] text-slate-500 font-normal mt-1 leading-relaxed text-wrap max-w-sm">
                             (Autor: <span className="font-bold text-slate-700">{proyecto.autores || "S.E. el Presidente de la República"}</span>)
                           </span>
@@ -1492,6 +1497,7 @@ export default function ProyectoDetailView({
                   {/* Dynamic list of ALL commissions */}
                   {getAllCommissions(proyecto).map((commName, idx) => {
                     const isCurrent = commName === proyecto.comisionActual;
+                    const commId = idComisionPorNombre(commName, proyecto.camaraOrigen);
                     
                     return (
                       <div key={`${commName}-${idx}`} className={`border rounded-xl p-5 shadow-xs space-y-4 ${
@@ -1514,19 +1520,9 @@ export default function ProyectoDetailView({
                             </h4>
                           </div>
                           
-                          {setSelectedComisionId && (
+                          {setSelectedComisionId && commId && (
                             <button 
                               onClick={() => {
-                                let commId = "cd-trabajo-y-prevision";
-                                const isSenado = proyecto.camaraOrigen === "Senado";
-                                const mat = commName.toLowerCase();
-                                if (mat.includes("trabajo")) commId = isSenado ? "senado-trabajo-y-prevision" : "cd-trabajo-y-prevision";
-                                else if (mat.includes("hacienda")) commId = isSenado ? "senado-hacienda" : "cd-hacienda";
-                                else if (mat.includes("seguridad")) commId = isSenado ? "senado-seguridad-publica" : "cd-seguridad";
-                                else if (mat.includes("constitucion") || mat.includes("justicia")) commId = isSenado ? "senado-constitucion" : "cd-constitucion";
-                                else if (mat.includes("salud")) commId = isSenado ? "senado-salud" : "cd-salud";
-                                else if (mat.includes("educacion") || mat.includes("cultura")) commId = isSenado ? "senado-educacion" : "cd-educacion";
-                                
                                 setSelectedComisionId(commId);
                                 setView("comision-detail");
                               }} 
@@ -1588,7 +1584,7 @@ export default function ProyectoDetailView({
                                       <div>
                                         <p className="font-bold text-slate-800">{inf.titulo}</p>
                                         <p className="text-[10px] text-slate-400 mt-0.5">
-                                          {inf.fecha ? new Date(inf.fecha).toLocaleDateString("es-CL") : "Fecha no informada"}
+                                          {inf.fecha ? formatFechaCL(inf.fecha) : "Fecha no informada"}
                                         </p>
                                       </div>
                                       {inf.url && (
@@ -1732,6 +1728,8 @@ export default function ProyectoDetailView({
                 videoUrl={sesionVideo.videoUrl}
                 videoId={sesionVideo.videoId}
                 comisionNombre={sesionVideo.comisionNombre}
+                sesionHora={sesionVideo.hora}
+                camara={/senado/i.test(`${sesionVideo.camara || ""} ${sesionVideo.comisionId || ""}`) ? "Senado" : /c[aá]mara|diputad|^ ?cd-/i.test(`${sesionVideo.camara || ""} ${sesionVideo.comisionId || ""}`) ? "Cámara" : undefined}
                 sesionFecha={formatFechaCL(sesionVideo.fecha, { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
                 materia={sesionVideo.temasVistos || `Boletín ${proyectoId}`}
                 tabla={sesionVideo.temasVistos ? [sesionVideo.temasVistos] : undefined}

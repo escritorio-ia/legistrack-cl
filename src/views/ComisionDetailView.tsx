@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { sintesisDeInforme } from "../utils/sintesisInforme";
+import { horarioCalendario } from "../utils/calendarioSesion";
 import { ultimoMovimiento } from "../utils/tramitacion";
 import PautaSesion from "../components/PautaSesion";
 import RegistroSesionDetalle from "../components/RegistroSesionDetalle";
@@ -308,31 +310,9 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
   };
 
   const handleDownloadIcs = (ses: SesionItem) => {
-    const d = parseFechaSesion(ses.fecha);
-    const now = new Date();
-    const eventDate = d || new Date(now.getTime() + 24 * 60 * 60 * 1000);
-    
-    let startHour = 10;
-    let startMin = 30;
-    let endHour = 13;
-    let endMin = 0;
-    
-    if (ses.hora) {
-      const m = ses.hora.match(/(\d{1,2}):(\d{2})\s*(?:a|-|–)\s*(\d{1,2}):(\d{2})/);
-      if (m) {
-        startHour = parseInt(m[1], 10);
-        startMin = parseInt(m[2], 10);
-        endHour = parseInt(m[3], 10);
-        endMin = parseInt(m[4], 10);
-      }
-    }
+    const h = horarioCalendario(ses.fecha, ses.hora);
+    if (!h) { showToast("La citación no tiene una fecha reconocible: no se puede crear el evento."); return; }
 
-    const dtStart = new Date(eventDate.getFullYear(), eventDate.getMonth(), eventDate.getDate(), startHour, startMin);
-    const dtEnd = new Date(eventDate.getFullYear(), eventDate.getMonth(), eventDate.getDate(), endHour, endMin);
-
-    const pad = (n: number) => n.toString().padStart(2, '0');
-    const formatIcsDate = (date: Date) => 
-      `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}T${pad(date.getHours())}${pad(date.getMinutes())}00`;
 
     const cleanDesc = (ses.materia + (ses.invitados ? "\n\nInvitados: " + ses.invitados : "") + (ses.tabla ? "\n\nTabla:\n" + ses.tabla.join("\n") : "")).replace(/\n/g, "\\n");
 
@@ -344,9 +324,9 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
       "METHOD:PUBLISH",
       "BEGIN:VEVENT",
       `UID:citacion-${comisionId}-${Date.now()}@legistrack.cl`,
-      `DTSTAMP:${formatIcsDate(new Date())}Z`,
-      `DTSTART:${formatIcsDate(dtStart)}`,
-      `DTEND:${formatIcsDate(dtEnd)}`,
+      `DTSTAMP:${new Date().toISOString().replace(/[-:]|\.\d{3}/g, "")}`,
+      h.todoElDia ? `DTSTART;VALUE=DATE:${h.inicio}` : `DTSTART:${h.inicio}`,
+      h.todoElDia ? `DTEND;VALUE=DATE:${h.fin}` : `DTEND:${h.fin}`,
       `SUMMARY:${ses.citacionNumero || "Citación"}: ${comision?.nombre || "Comisión"}`,
       `DESCRIPTION:${cleanDesc}`,
       `LOCATION:${ses.lugar || "Lugar no informado en la citación"}`,
@@ -359,7 +339,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `citacion_${comisionId}_${eventDate.toISOString().split("T")[0]}.ics`;
+    a.download = `citacion_${comisionId}_${h.inicio.slice(0, 8)}.ics`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
@@ -368,36 +348,14 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
   };
 
   const handleOpenGoogleCalendar = (ses: SesionItem) => {
-    const d = parseFechaSesion(ses.fecha);
-    const now = new Date();
-    const eventDate = d || new Date(now.getTime() + 24 * 60 * 60 * 1000);
-    
-    let startHour = 10;
-    let startMin = 30;
-    let endHour = 13;
-    let endMin = 0;
-    
-    if (ses.hora) {
-      const m = ses.hora.match(/(\d{1,2}):(\d{2})\s*(?:a|-|–)\s*(\d{1,2}):(\d{2})/);
-      if (m) {
-        startHour = parseInt(m[1], 10);
-        startMin = parseInt(m[2], 10);
-        endHour = parseInt(m[3], 10);
-        endMin = parseInt(m[4], 10);
-      }
-    }
+    const h = horarioCalendario(ses.fecha, ses.hora);
+    if (!h) { showToast("La citación no tiene una fecha reconocible: no se puede crear el evento."); return; }
 
-    const dtStart = new Date(eventDate.getFullYear(), eventDate.getMonth(), eventDate.getDate(), startHour, startMin);
-    const dtEnd = new Date(eventDate.getFullYear(), eventDate.getMonth(), eventDate.getDate(), endHour, endMin);
-
-    const pad = (n: number) => n.toString().padStart(2, '0');
-    const formatGCalDate = (date: Date) => 
-      `${date.getFullYear()}${pad(date.getMonth() + 1)}${pad(date.getDate())}T${pad(date.getHours())}${pad(date.getMinutes())}00`;
 
     const title = encodeURIComponent(`${ses.citacionNumero || "Citación"}: ${comision?.nombre || "Comisión"}`);
     const details = encodeURIComponent(`${ses.materia}\n\nInvitados: ${ses.invitados || "N/A"}\n\nTabla:\n${(ses.tabla || []).join("\n")}`);
     const location = encodeURIComponent(ses.lugar || "Lugar no informado en la citación");
-    const dates = `${formatGCalDate(dtStart)}/${formatGCalDate(dtEnd)}`;
+    const dates = `${h.inicio}/${h.fin}`;
 
     const url = `https://calendar.google.com/calendar/render?action=TEMPLATE&text=${title}&details=${details}&location=${location}&dates=${dates}`;
     window.open(url, "_blank");
@@ -419,8 +377,8 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
     const formatted = `Martes ${nextWeek.getDate()} de ${monthNames[nextWeek.getMonth()]} de ${nextWeek.getFullYear()}`;
     
     const proy = comision?.proyectos && comision.proyectos.length > 0 ? comision.proyectos[0] : null;
-    const pId = proy ? proy.id : "16.621-13";
-    const pTit = proy ? proy.titulo : "Modernización y fortalecimiento del marco normativo sectorial";
+    const pId = proy ? proy.id : "[boletín]";
+    const pTit = proy ? proy.titulo : "[título del proyecto]";
 
     if (templateType === "ordinaria") {
       setCitacionEditForm({
@@ -601,7 +559,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
         : "",
       invitadosExpositores: ses.invitados || "",
       videoUrl: ses.videoUrl || "",
-      boletinesTratados: extractBoletinId(ses.materia) || (comision?.proyectos && comision.proyectos.length > 0 ? comision.proyectos[0].id : "")
+      boletinesTratados: extractBoletinId(ses.materia) || ""
     });
   };
 
@@ -648,8 +606,8 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
     localStorage.setItem(savedCompletedSesKey, JSON.stringify(savedCompleted));
 
     // Save to Firebase Cloud Firestore
-    saveSesionCompletadaToFirestore(comision.id, updatedSesion).catch(err => {
-      console.warn("Could not sync session to Firestore:", err);
+    saveSesionCompletadaToFirestore(comision.id, updatedSesion).then((ok) => {
+      if (!ok) showToast("La sesión quedó solo en este navegador: no se pudo guardar para el equipo.");
     });
 
     // Also update customSummaries
@@ -685,11 +643,12 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
       const prev: SesionItem[] = JSON.parse(localStorage.getItem(k) || "[]");
       localStorage.setItem(k, JSON.stringify([updatedSesion, ...prev.filter(s => s.id !== ses.id)]));
     } catch { /* sin almacenamiento local */ }
-    await saveSesionCompletadaToFirestore(comision.id, updatedSesion).catch(() => undefined);
+    const guardado = await saveSesionCompletadaToFirestore(comision.id, updatedSesion).catch(() => false);
     const nextSummaries = { ...customSummaries };
     if (n.texto.trim()) nextSummaries[ses.id] = n.texto.trim(); else delete nextSummaries[ses.id];
     setCustomSummaries(nextSummaries);
     try { localStorage.setItem(`summaries_${comision.id}`, JSON.stringify(nextSummaries)); } catch { /* idem */ }
+    if (!guardado) throw new Error("Las notas quedaron solo en este navegador: no se pudieron guardar para el equipo.");
   };
 
   const handleParseRawCitacion = (rawText: string) => {
@@ -953,7 +912,9 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
   };
 
   const suggestSubpageAISummary = (ses: SesionItem) => {
+    const previo = subpageSummaryText.trim();
     setSubpageSummaryText("Generando propuesta de síntesis legislativa por IA...");
+    const restaurar = (aviso: string) => { setSubpageSummaryText(previo); showToast(aviso); };
     const extracted = ses.materia?.match(/\b\d{1,2}\.?\d{3}-\d{1,2}\b/)?.[0];
     const targetBoletin = showCustomBoletinInput ? customLinkedBoletinId : (linkedBoletinId || extracted || "");
 
@@ -977,22 +938,13 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
     })
       .then(async res => {
         const data = await res.json();
-        const docText = data.documento || data.text || "";
-        if (docText) {
-          const summaryProposal = docText
-            .replace(/[#*`]/g, "")
-            .split(/[.\n]/)
-            .filter((s: string) => s.trim().length > 15)
-            .slice(0, 4)
-            .join(". ") + ".";
-          setSubpageSummaryText(summaryProposal);
-        } else {
-          setSubpageSummaryText("No se pudo obtener una sugerencia en este momento. Intente redactarla manualmente.");
-        }
+        const propuesta = res.ok ? sintesisDeInforme(data, 4) : null;
+        if (propuesta) setSubpageSummaryText(previo ? `${previo}\n\n${propuesta}` : propuesta);
+        else restaurar("La IA no pudo redactar una síntesis. Su texto no se modificó.");
       })
       .catch(err => {
         console.error("Error generating AI summary", err);
-        setSubpageSummaryText("Error de red al consultar la IA. Ingrese el resumen de forma manual.");
+        restaurar("No se pudo conectar con el servidor. Su texto no se modificó.");
       });
   };
 
@@ -1837,7 +1789,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                       </div>
                       <div className="grid grid-cols-3 gap-2 border-b border-stone-200/60 pb-1.5">
                         <span className="text-stone-500 font-bold uppercase text-[9px]">Lugar:</span>
-                        <span className="col-span-2 font-bold text-stone-800">Sala N°2, Valparaíso (Sistema Mixto)</span>
+                        <span className="col-span-2 font-bold text-stone-800">{ses.lugar || "No informado"}</span>
                       </div>
                       <div className="grid grid-cols-3 gap-2 border-b border-stone-200/60 pb-1.5">
                         <span className="text-stone-500 font-bold uppercase text-[9px]">Tipo Sesión:</span>
@@ -3288,7 +3240,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                               if (val === "custom") {
                                 setCustomBoletin(true);
                                 if (!customReportBoletinId) {
-                                  setCustomReportBoletinId(reportBoletinId || "16.621-13");
+                                  setCustomReportBoletinId(reportBoletinId);
                                 }
                               } else {
                                 setCustomBoletin(false);
@@ -3304,7 +3256,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
                                 </option>
                               ))
                             ) : (
-                              <option value="16.621-13">Boletín 16.621-13 - Teletrabajo</option>
+                              <option value="">Sin proyectos registrados en la comisión</option>
                             )}
                             <option value="custom">Otro (Ingresar manualmente)...</option>
                           </select>
@@ -4358,6 +4310,8 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
           videoUrl={selectedSesionForTranscript.videoUrl || ""}
           comisionNombre={comision.nombre}
           sesionFecha={selectedSesionForTranscript.fecha}
+          sesionHora={selectedSesionForTranscript.hora}
+          camara={isSenado ? "Senado" : "Cámara"}
           materia={selectedSesionForTranscript.materia}
           tabla={selectedSesionForTranscript.tabla && selectedSesionForTranscript.tabla.length > 0
             ? selectedSesionForTranscript.tabla

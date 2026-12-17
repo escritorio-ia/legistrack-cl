@@ -160,7 +160,7 @@ Documento formal de trabajo legislativo.
                 PROYECTO DE LEY BOLETÍN N° {proyecto.id}
               </span>
               <span className="text-xs px-3 py-1 bg-blue-100 text-blue-900 rounded-full font-bold">
-                {proyecto.estado} ({proyecto.etapa || "1er Trámite"})
+                {proyecto.estado}{proyecto.etapa ? ` (${proyecto.etapa})` : ""}
               </span>
             </div>
 
@@ -219,7 +219,7 @@ Documento formal de trabajo legislativo.
             </h3>
             <div className="text-xs sm:text-sm leading-relaxed text-slate-800 font-sans space-y-2 bg-slate-50/50 p-4 rounded-xl border border-slate-150">
               <p className="font-medium text-slate-900">
-                {proyecto.resumen || "Este proyecto busca perfeccionar la normativa vigente mediante modificaciones directas a los cuerpos legales respectivos."}
+                {proyecto.resumen || "Sin resumen disponible."}
               </p>
               {proyecto.fichaTecnica?.objeto && (
                 <p className="text-xs text-slate-700">
@@ -247,7 +247,7 @@ Documento formal de trabajo legislativo.
             </h3>
             <div className="text-xs sm:text-sm leading-relaxed text-slate-800 font-sans space-y-1">
               <p>
-                <strong>Patrocinador / Autores:</strong> {proyecto.origenDetalle?.patrocinadorPrincipal || proyecto.autores || "Parlamentarios del Congreso Nacional"}.
+                <strong>Patrocinador / Autores:</strong> {proyecto.origenDetalle?.patrocinadorPrincipal || proyecto.autores || "No informado"}.
               </p>
               {proyecto.origenDetalle?.ministeriosFirmantes && proyecto.origenDetalle.ministeriosFirmantes.length > 0 && (
                 <p className="text-xs text-slate-600">

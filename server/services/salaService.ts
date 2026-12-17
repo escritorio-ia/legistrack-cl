@@ -7,6 +7,7 @@
  * y las métricas de cada boletín. Si una fuente falla se informa "no disponible"; nunca se inventa.
  */
 import { cache } from "./cacheService";
+import { completarCon } from "./conservarDatos";
 import { normalizarBoletin } from "../../src/utils/boletines";
 import {
   SesionSala, parsearTablaSenado, parsearSesionesCamara, parsearVotacionesCamara, contarAsistencia, asignarVotaciones,
@@ -171,14 +172,30 @@ export async function guardarSesionesSala(sesiones: SesionSala[]): Promise<{ esc
     const qs = new URLSearchParams({ pageSize: "300", key, ...(pageToken ? { pageToken } : {}) });
     qs.append("mask.fieldPaths", "h");
     const r = await fetch(`${base}/${COLECCION}?${qs}`, { signal: AbortSignal.timeout(15000) });
-    if (!r.ok) break;
+    if (!r.ok) throw new Error(`No se pudieron leer las sesiones de Sala guardadas (HTTP ${r.status}).`);
     const d: any = await r.json();
     for (const doc of d.documents || []) previas.set(String(doc.name).split("/").pop() || "", doc.fields?.h?.stringValue || "");
     pageToken = d.nextPageToken || "";
     if (!pageToken) break;
   }
+  // Lo guardado de las sesiones que cambiaron: si ahora faltan votaciones o asistencia, no se borran las que ya estaban.
+  const cambiadas = sesiones.filter((s) => previas.has(s.id) && previas.get(s.id) !== huella(s));
+  const guardadas = new Map<string, SesionSala>();
+  for (let i = 0; i < cambiadas.length; i += 100) {
+    const r = await fetch(`${base}:batchGet?key=${key}`, {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ documents: cambiadas.slice(i, i + 100).map((s) => `projects/${proy}/databases/(default)/documents/${COLECCION}/${s.id}`) }),
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!r.ok) throw new Error(`No se pudieron leer las sesiones de Sala guardadas (HTTP ${r.status}).`);
+    for (const x of (await r.json()) as any[]) {
+      if (!x.found) continue;
+      try { guardadas.set(String(x.found.name).split("/").pop() || "", JSON.parse(x.found.fields?.datos?.stringValue || "null")); } catch { /* registro ilegible: se reemplaza */ }
+    }
+  }
   const ahora = new Date().toISOString();
-  const writes = sesiones.flatMap((s) => {
+  const writes = sesiones.flatMap((nueva) => {
+    const s = completarCon(nueva as any, guardadas.get(nueva.id) as any) as SesionSala;
     const h = huella(s);
     if (previas.get(s.id) === h) return [];
     return [{

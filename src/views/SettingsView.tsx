@@ -66,29 +66,7 @@ export default function SettingsView({
   const [proyectos, setProyectos] = useState<Proyecto[]>(() => getAllMasterProyectos());
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<"comisiones" | "proyectos" | "simulador" | "health">("comisiones");
-  const [health, setHealth] = useState<HealthStatus | null>({
-    status: "healthy",
-    timestamp: new Date().toISOString(),
-    uptimeSeconds: 3600,
-    apis: {
-      senadoWSPublico: "operational",
-      camaraOpenData: "operational",
-      bcnLeyChile: "operational"
-    },
-    aiProviders: {
-      gemini: true,
-      groq: true,
-      openrouter: true,
-      claude: true,
-      claudeQuotaExceeded: false
-    },
-    cache: {
-      size: 48,
-      hits: 120,
-      misses: 4,
-      hitRate: "96.8%"
-    }
-  });
+  const [health, setHealth] = useState<HealthStatus | null>(null);
   const [healthLoading, setHealthLoading] = useState(false);
   
   // New sub-tabs and search features for Commissions & Projects
@@ -109,6 +87,7 @@ export default function SettingsView({
         setHealthLoading(false);
       })
       .catch(() => {
+        setHealth(null);
         setHealthLoading(false);
       });
   };
@@ -723,7 +702,7 @@ export default function SettingsView({
                           <span className="text-2xs text-slate-400 font-mono">leychile.cl / obtxml</span>
                         </div>
                         <span className="text-2xs px-2.5 py-0.5 rounded-full font-bold uppercase bg-emerald-100 text-emerald-800">
-                          {health?.apis.bcnLeyChile || "Operativo"}
+                          {health?.apis.bcnLeyChile || "Verificando..."}
                         </span>
                       </div>
                     </div>

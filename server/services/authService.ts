@@ -57,9 +57,41 @@ export function fijarSesion(req: Request, res: Response, usuario: string, extra:
 export function cerrarSesion(req: Request, res: Response) {
   res.setHeader("Set-Cookie", `${COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${esSeguro(req) ? "; Secure" : ""}`);
 }
-export function sesionActual(req: Request): { u: string; r: string; n: string } | null {
-  return leerToken(cookieDe(req));
+type Sesion = { u: string; r: string; n: string };
+export function sesionActual(req: Request): Sesion | null {
+  // exigirSesion deja aquí la sesión con el rol vigente de la cuenta, no el que tenía al ingresar.
+  return (req as any).sesionVigente || leerToken(cookieDe(req));
 }
+
+// Estado de la cuenta (activa y rol), guardado 2 minutos por instancia para no leer la base en cada petición.
+type EstadoCuenta = { activo: boolean; rol: string } | null;
+const cuentas = new Map<string, { hasta: number; estado: EstadoCuenta }>();
+export function olvidarCuenta(usuario: string) { cuentas.delete(usuario.trim().toLowerCase()); }
+async function estadoCuenta(usuario: string): Promise<EstadoCuenta> {
+  const c = cuentas.get(usuario);
+  if (c && c.hasta > Date.now()) return c.estado;
+  const { estadoUsuario } = await import("./usuariosService");
+  const estado = await estadoUsuario(usuario);
+  cuentas.set(usuario, { hasta: Date.now() + 2 * 60_000, estado });
+  return estado;
+}
+
+/** Sesión válida ahora: la cookie es auténtica y la cuenta sigue existiendo y activa. */
+export async function sesionVigente(req: Request, leerCuenta: (u: string) => Promise<EstadoCuenta> = estadoCuenta): Promise<Sesion | null> {
+  const s = leerToken(cookieDe(req));
+  if (!s || s.u === usuarioEsperado()) return s; // la cuenta de administración vive en las variables de entorno
+  let cuenta: EstadoCuenta;
+  // Si la base no responde (p. ej. sin cuota), no se expulsa a todos: vale la cookie firmada.
+  try { cuenta = await leerCuenta(s.u); } catch { return s; }
+  return cuenta?.activo ? { ...s, r: cuenta.rol === "admin" ? "admin" : "analista" } : null;
+}
+
+// Envíos de la extensión. La Pizarra no está aquí: la importa un usuario con sesión.
+const IMPORTACIONES = new Set([
+  "/comision/proyectos/importar", "/proyectos/fichas/importar", "/camara/citaciones/importar", "/camara/resultados/importar",
+  "/camara/sesion/importar", "/camara/documentos/importar", "/camara/actas/importar", "/senado/citaciones/importar",
+  "/senado/sesiones/importar", "/senado/sesiones/detalle/importar", "/senado/sala/importar",
+]);
 
 /**
  * Rutas que no exigen sesión porque tienen su propia protección: el ingreso, la tarea diaria de Vercel
@@ -73,14 +105,15 @@ export function rutaPublica(metodo: string, ruta: string): boolean {
   if (ruta === "/proyectos/fichas/pendientes") return true; // solo números de boletín (lista para la extensión)
   if (ruta === "/comisiones/tramitacion-ids") return true; // lista pública de comisiones e identificadores (sin datos sensibles)
   if (ruta === "/transcripcion/automatica/paso") return true; // exige CRON_SECRET
-  if (metodo === "POST" && /\/importar$/.test(ruta)) return true;
+  if (metodo === "POST" && IMPORTACIONES.has(ruta)) return true;
   if (metodo === "POST" && ruta === "/transcripcion/automatica/extension") return true; // exige la clave de importación
   return false;
 }
 
-export function exigirSesion(req: Request, res: Response, next: NextFunction) {
+export async function exigirSesion(req: Request, res: Response, next: NextFunction) {
   if (req.method === "OPTIONS" || rutaPublica(req.method, req.path)) return next();
-  if (sesionActual(req)) return next();
+  const s = await sesionVigente(req).catch(() => null);
+  if (s) { (req as any).sesionVigente = s; return next(); }
   const conf = authConfigurada();
   return res.status(401).json({ error: conf.ok ? "Debe ingresar a la aplicación." : `Ingreso no configurado en el servidor (falta ${conf.falta.join(", ")}).`, ingreso: true });
 }

@@ -135,7 +135,7 @@ export function parsearCitacionesCamaraHtml(html: string): { porDia: any[]; porC
         fecha: fechaStr,
         comisionNombre: rawComision,
         comisionSlug: slug || undefined,
-        citacionNumero: `Citación Oficial N° ${totalCount}`,
+        citacionNumero: "Citación", // la página no informa el número de la citación
         hora: rawHora,
         lugar: rawLugar,
         tipo: rawComision.startsWith("CEI") ? "Comisión Especial Investigadora" : "Sesión de Comisión",

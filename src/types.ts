@@ -56,7 +56,7 @@ export interface Proyecto {
   /** "No informada" = la fuente consultada no trae el dato (distinto de "Sin urgencia", que sí lo informa). */
   urgencia: "Simple" | "Suma" | "Discusión Inmediata" | "Sin urgencia" | "No informada";
   patrocinantes: number;
-  iniciativa: "Moción" | "Mensaje";
+  iniciativa: "Moción" | "Mensaje" | "No informado";
   autores?: string;
   comisionActual: string;
   comisionesHistoricas?: string[];

@@ -2,6 +2,7 @@
  * Derecho Comparado — cruce de un boletín con su moción/mensaje original y con las normas de
  * otros países, más validación de enlaces (se visita cada URL antes de mostrarla como válida).
  */
+import { fetchSeguro, urlPermitida } from "./urlSegura";
 import { generarContenidoUniversalIA, safeJsonParse } from "./aiService";
 
 // ---------------------------------------------------------------------------
@@ -16,18 +17,7 @@ export interface EstadoEnlace {
   verificadoEl: string;
 }
 
-const PRIVADO = /^(localhost|.*\.local|.*\.internal|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1\]?$|\[?f[cd][0-9a-f]{2}:)/i;
-
-export function urlPermitida(u: string): URL | null {
-  try {
-    const x = new URL(u);
-    if (x.protocol !== "https:" && x.protocol !== "http:") return null;
-    if (PRIVADO.test(x.hostname)) return null;
-    return x;
-  } catch {
-    return null;
-  }
-}
+export { urlPermitida };
 
 const cacheEnlaces = new Map<string, { en: number; v: EstadoEnlace }>();
 const TTL_ENLACE_MS = 60 * 60 * 1000;
@@ -42,9 +32,8 @@ async function visitar(url: string): Promise<EstadoEnlace> {
     v = { url, estado: "roto", verificadoEl: hoy };
   } else {
     try {
-      const r = await fetch(u.toString(), {
+      const r = await fetchSeguro(u.toString(), {
         method: "GET",
-        redirect: "follow",
         headers: { "User-Agent": "Mozilla/5.0 (compatible; Legislacion++ verificador de enlaces)", Accept: "text/html,application/pdf,*/*" },
         signal: AbortSignal.timeout(12000),
       });

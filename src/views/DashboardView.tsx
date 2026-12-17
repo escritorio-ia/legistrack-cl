@@ -4,6 +4,8 @@
  */
 
 import { useState, useEffect } from "react";
+import { parseFechaSesion } from "../utils/dateUtils";
+import { sintesisDeInforme } from "../utils/sintesisInforme";
 import { motion } from "motion/react";
 import { 
   Building2, 
@@ -238,89 +240,54 @@ export default function DashboardView({
     setIsRecording(false);
   };
 
+  // Propone una síntesis con IA. Si falla, se conserva lo que el usuario tenía escrito y se muestra el error.
+  const [sintesisError, setSintesisError] = useState("");
+  const [sintesisCargando, setSintesisCargando] = useState(false);
+  const proponerSintesis = async (cuerpo: Record<string, unknown>) => {
+    setSintesisError(""); setSintesisCargando(true);
+    try {
+      const res = await fetch("/api/comisiones/sesion/generar-informe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...cuerpo, videoId: "", videoTitle: "" })
+      });
+      const propuesta = res.ok ? sintesisDeInforme(await res.json()) : null;
+      if (propuesta) setSummaryText((previo) => (previo.trim() ? `${previo.trim()}\n\n${propuesta}` : propuesta));
+      else setSintesisError("La IA no pudo redactar una síntesis. Su texto no se modificó.");
+    } catch {
+      setSintesisError("No se pudo conectar con el servidor. Su texto no se modificó.");
+    } finally { setSintesisCargando(false); }
+  };
+
   const suggestAISummaryForSession = () => {
     if (!selectedSesionForSummary || !selectedComisionForModal) return;
-    setSummaryText("Generando propuesta de síntesis legislativa por IA...");
-    const match = selectedSesionForSummary.materia?.match(/\b\d{1,5}\.\d{1,3}-\d{2}\b/);
-    const targetBoletin = match ? match[0] : "16.100-01";
-
-    fetch("/api/comisiones/sesion/generar-informe", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        comisionId: selectedComisionForModal.id,
-        comisionNombre: selectedComisionForModal.nombre,
-        sesionId: selectedSesionForSummary.id,
-        sesionMateria: selectedSesionForSummary.materia,
-        sesionFecha: selectedSesionForSummary.fecha,
-        boletinId: targetBoletin,
-        videoId: "",
-        videoTitle: ""
-      })
-    })
-      .then(async res => {
-        const data = await res.json();
-        const docText = data.documento || data.text || "";
-        if (docText) {
-          const summaryProposal = docText
-            .replace(/[#*`]/g, "")
-            .split(/[.\n]/)
-            .filter((s: string) => s.trim().length > 15)
-            .slice(0, 3)
-            .map((s: string) => s.trim() + ".")
-            .join(" ");
-          setSummaryText(summaryProposal || docText);
-        } else {
-          setSummaryText("Sesión Ordinaria de trabajo en mesa técnica bicameral. Se abordaron observaciones presentadas por los integrantes de la Comisión, fijando la orden del día para el próximo periodo de debates particulares.");
-        }
-      })
-      .catch(() => {
-        setSummaryText("Sesión Ordinaria de trabajo en mesa técnica bicameral. Se abordaron observaciones presentadas por los integrantes de la Comisión, fijando la orden del día para el próximo periodo de debates particulares.");
-      });
+    proponerSintesis({
+      comisionId: selectedComisionForModal.id,
+      comisionNombre: selectedComisionForModal.nombre,
+      sesionId: selectedSesionForSummary.id,
+      sesionMateria: selectedSesionForSummary.materia,
+      sesionFecha: selectedSesionForSummary.fecha,
+      boletinId: selectedSesionForSummary.materia?.match(/\b\d{1,2}\.?\d{3}-\d{2}\b/)?.[0] || ""
+    });
   };
 
   const suggestAISummaryForProyecto = () => {
     if (!selectedProyectoForSummary) return;
-    setSummaryText("Generando propuesta de síntesis legislativa por IA...");
-    fetch("/api/comisiones/sesion/generar-informe", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        comisionId: selectedProyectoForSummary.comisionId || "general",
-        comisionNombre: selectedProyectoForSummary.comisionActual || "Comisión Técnica",
-        sesionId: selectedProyectoForSummary.id,
-        sesionMateria: selectedProyectoForSummary.titulo,
-        sesionFecha: selectedProyectoForSummary.fechaIngreso || "Hoy",
-        boletinId: selectedProyectoForSummary.id,
-        videoId: "",
-        videoTitle: ""
-      })
-    })
-      .then(async res => {
-        const data = await res.json();
-        const docText = data.documento || data.text || "";
-        if (docText) {
-          const summaryProposal = docText
-            .replace(/[#*`]/g, "")
-            .split(/[.\n]/)
-            .filter((s: string) => s.trim().length > 15)
-            .slice(0, 3)
-            .map((s: string) => s.trim() + ".")
-            .join(" ");
-          setSummaryText(summaryProposal || docText);
-        } else {
-          setSummaryText(`Análisis del proyecto de ley Boletín N° ${selectedProyectoForSummary.id}. Se revisa el estado actual: "${selectedProyectoForSummary.estado || 'En discusión'}". Se propone avanzar en el análisis técnico de las enmiendas e indicaciones propuestas en sala.`);
-        }
-      })
-      .catch(() => {
-        setSummaryText(`Análisis del proyecto de ley Boletín N° ${selectedProyectoForSummary.id}. Se revisa el estado actual: "${selectedProyectoForSummary.estado || 'En discusión'}". Se propone avanzar en el análisis técnico de las enmiendas e indicaciones propuestas en sala.`);
-      });
+    proponerSintesis({
+      comisionId: selectedProyectoForSummary.comisionId || "",
+      comisionNombre: selectedProyectoForSummary.comisionActual || "No informada",
+      sesionId: selectedProyectoForSummary.id,
+      sesionMateria: selectedProyectoForSummary.titulo,
+      sesionFecha: selectedProyectoForSummary.fechaIngreso || "No informada",
+      boletinId: selectedProyectoForSummary.id
+    });
   };
 
   const formatDate = (dateStr?: string) => {
     if (!dateStr) return "";
     try {
-      const d = new Date(dateStr);
+      // Las fechas AAAA-MM-DD y DD/MM/AAAA se leen como fecha local: new Date() las corría un día o cambiaba el mes.
+      const d = parseFechaSesion(dateStr) || new Date(dateStr);
       if (isNaN(d.getTime())) return dateStr;
       return d.toLocaleDateString("es-CL", { day: "2-digit", month: "short", year: "numeric" });
     } catch {
@@ -984,13 +951,15 @@ export default function DashboardView({
                       
                       <button
                         onClick={suggestAISummaryForSession}
+                        disabled={sintesisCargando}
                         title="Sugerir propuesta redactada usando la información de la sesión"
                         className="bg-slate-50 text-blue-750 hover:bg-blue-50 border border-blue-200 text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 transition-all cursor-pointer"
                       >
                         <Sparkles className="w-3.5 h-3.5 text-blue-500" />
-                        <span>Sugerir por IA</span>
+                        <span>{sintesisCargando ? "Redactando…" : "Sugerir por IA"}</span>
                       </button>
                     </div>
+                    {sintesisError && <span className="text-[11px] font-semibold text-red-700">{sintesisError}</span>}
                     {isRecording && (
                       <span className="text-[10px] font-bold text-emerald-600 flex items-center gap-1 animate-pulse">
                         <span className="w-2 h-2 bg-emerald-500 rounded-full"></span>
@@ -1104,13 +1073,15 @@ export default function DashboardView({
                   
                   <button
                     onClick={suggestAISummaryForProyecto}
+                    disabled={sintesisCargando}
                     title="Sugerir propuesta redactada usando la información del proyecto"
                     className="bg-slate-50 text-blue-750 hover:bg-blue-50 border border-blue-200 text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 transition-all cursor-pointer"
                   >
                     <Sparkles className="w-3.5 h-3.5 text-blue-500" />
-                    <span>Sugerir por IA</span>
+                    <span>{sintesisCargando ? "Redactando…" : "Sugerir por IA"}</span>
                   </button>
                 </div>
+                {sintesisError && <span className="text-[11px] font-semibold text-red-700">{sintesisError}</span>}
                 {isRecording && (
                   <span className="text-[10px] font-bold text-emerald-600 flex items-center gap-1 animate-pulse">
                     <span className="w-2 h-2 bg-emerald-500 rounded-full"></span>

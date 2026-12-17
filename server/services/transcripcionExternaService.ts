@@ -97,7 +97,7 @@ export async function procesarDocumento(doc: DocDrive): Promise<EstadoDoc> {
   const base = { videoId, comision: ses.comisionNombre, comisionId: ses.comisionId || "", fecha: ses.fecha, tabla, boletines, fuente: "externa", fuenteDetalle: "Transcripción externa (Google Drive), no revisada", docDrive: `https://docs.google.com/document/d/${doc.id}`, updatedAt: en };
   await escribirDoc(`analisis_videos_sesion/${videoId}__t`, { ...base, tipo: "transcripcion", completo: true, partes: [{ parte: 0, disponible: true, segmentos: t.segmentos }] });
   const { generarInformeSesionSoloOpenAI } = await import("./informeSesionService");
-  const inf = await generarInformeSesionSoloOpenAI({ segmentos: t.segmentos, tabla, boletines, comision: ses.comisionNombre, fecha: ses.fecha, parcial: false });
+  const inf = await generarInformeSesionSoloOpenAI({ segmentos: t.segmentos, tabla, boletines, comision: ses.comisionNombre, fecha: ses.fecha, camara: ses.camara, hora: ses.hora, parcial: false });
   if (inf.disponible === false) {
     const e: EstadoDoc = { estado: "error", detalle: `Transcripción guardada, pero el informe no se pudo redactar: ${(inf as any).motivo}`, videoId, sesionId: ses.id, fecha: ses.fecha, comision: ses.comisionNombre, camara: ses.camara, en };
     await guardarEstado(doc.id, e); return e;

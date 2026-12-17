@@ -11,7 +11,7 @@ test("ingreso: cerrado si faltan variables, token firmado y vencimiento", () => 
   assert.equal(credencialesValidas("admin", "otra"), false);
   assert.equal(credencialesValidas("otro", "clave-de-prueba"), false);
   const t = crearToken("admin", Date.now());
-  assert.deepEqual(leerToken(t), { u: "admin" });
+  assert.deepEqual(leerToken(t), { u: "admin", r: "admin", n: "" });
   assert.equal(leerToken(t.slice(0, -2) + "xx"), null, "firma alterada");
   assert.equal(leerToken(crearToken("admin", Date.now() - 8 * 86400000)), null, "vencido");
   process.env.AUTH_SECRET = "otro-secreto";
@@ -22,6 +22,8 @@ test("rutas públicas solo las de protección propia", () => {
   assert.ok(rutaPublica("POST", "/auth/ingresar"));
   assert.ok(rutaPublica("POST", "/senado/citaciones/importar"));
   assert.ok(rutaPublica("GET", "/registro-sesiones/sincronizar"));
+  assert.ok(!rutaPublica("POST", "/pizarra/importar"), "la Pizarra exige sesión");
+  assert.ok(!rutaPublica("POST", "/algo-nuevo/importar"), "solo las rutas listadas");
   assert.ok(!rutaPublica("GET", "/sala"));
   assert.ok(!rutaPublica("POST", "/sesion/informe"));
   assert.ok(!rutaPublica("GET", "/senado/citaciones/importar"));

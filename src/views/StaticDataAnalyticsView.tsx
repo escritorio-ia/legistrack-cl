@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { escaparProfundo } from "../utils/escaparHtml";
 import React, { useState, useMemo } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import {
@@ -238,7 +239,8 @@ export default function StaticDataAnalyticsView({ setView: _setView, setSelected
   };
 
   // Generate Word Document (.doc) for any indicator
-  const handleDownloadWordReport = (ind: OWIDIndicator = activeIndicator) => {
+  const handleDownloadWordReport = (indicador: OWIDIndicator = activeIndicator) => {
+    const ind = escaparProfundo(indicador);
     const topic = OWID_TOPICS[ind.categoria] || OWID_TOPICS["energia-clima"];
     const contentHtml = `
       <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>

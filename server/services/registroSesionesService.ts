@@ -424,6 +424,8 @@ export interface SesionRegistrada {
   puntos: (PuntoPauta & { aspectos?: string | null; acuerdos?: string | null; invitados?: string | null; asistentes?: string | null })[];
   invitados: string | null;
   resultado: string | null;
+  /** Citada pero no realizada (dato oficial del Senado). */
+  fracasada?: boolean;
   enlaces: string[];
   actualizado?: string;
 }
@@ -441,7 +443,7 @@ export function combinarSesion(id: string, f: Record<string, any>): SesionRegist
     materia: cit?.materia || his?.materia || res?.materia || null,
     // El detalle oficial (con aspectos y acuerdos por punto) manda; si no existe, la pauta de la citación o del registro.
     puntos: det?.puntos?.length ? det.puntos : cit?.puntos?.length ? cit.puntos : his?.puntos || [],
-    invitados: cit?.invitados || null, resultado: res?.resultado || null,
+    invitados: cit?.invitados || null, resultado: res?.resultado || (his?.fracasada ? "Sesión fracasada" : null), fracasada: !!his?.fracasada,
     enlaces: Array.from(new Set([cit?.url, his?.url, det?.url, res?.url].filter(Boolean))),
     actualizado: f.actualizado?.stringValue,
   };
@@ -481,13 +483,30 @@ const nombreComisionNorm = (s: string) => String(s || "").toLowerCase().normaliz
   .replace(/\b(comision|especial|permanente|mixta|unida|unidas|de|del|la|las|el|los|y|e)\b/g, " ").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
 
 /**
- * Registro oficial de una sesión a partir del nombre de la comisión y la fecha (texto como lo muestra la app).
- * Si hay más de una sesión ese día, usa la hora de inicio para elegir. null si no hay registro.
+ * Elige entre las sesiones de un día la de la comisión pedida. Si quedan varias posibles (otra cámara, otra sesión
+ * el mismo día) y no hay cómo distinguirlas, devuelve null: no se atribuye el resultado de otra sesión.
  */
-export async function sesionRegistradaPorFecha(comision: string, fechaTexto: string, hora?: string): Promise<SesionRegistrada | null> {
-  const iso = /^\d{4}-\d{2}-\d{2}$/.test(fechaTexto) ? fechaTexto : fechaISO(fechaTexto);
+export function elegirSesion<T extends Pick<SesionRegistrada, "camara" | "comisionNombre" | "hora">>(sesiones: T[], comision: string, p: { camara?: string; hora?: string | null }): T | null {
   const objetivo = nombreComisionNorm(comision);
-  if (!iso || !objetivo) return null;
+  if (!objetivo) return null;
+  const deCamara = sesiones.filter((s) => !p.camara || s.camara === p.camara);
+  const exactas = deCamara.filter((s) => nombreComisionNorm(s.comisionNombre) === objetivo);
+  let c = exactas.length ? exactas : deCamara.filter((s) => { const n = nombreComisionNorm(s.comisionNombre); return n && (n.includes(objetivo) || objetivo.includes(n)); });
+  const hh = String(p.hora || "").match(/(\d{1,2}):(\d{2})/);
+  if (hh && c.length > 1) {
+    const h = `${hh[1].padStart(2, "0")}:${hh[2]}`;
+    c = c.filter((s) => String(s.hora || "").includes(h));
+  }
+  return c.length === 1 ? c[0] : null;
+}
+
+/**
+ * Registro oficial de una sesión a partir del nombre de la comisión y la fecha (texto como lo muestra la app).
+ * Usa la cámara y la hora de inicio para elegir. null si no hay registro o no se puede saber cuál es.
+ */
+export async function sesionRegistradaPorFecha(comision: string, fechaTexto: string, hora?: string | null, camara?: string): Promise<SesionRegistrada | null> {
+  const iso = /^\d{4}-\d{2}-\d{2}$/.test(fechaTexto) ? fechaTexto : fechaISO(fechaTexto);
+  if (!iso) return null;
   const { base, key } = conexion();
   const r = await fetch(`${base}:runQuery?key=${key}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
@@ -496,15 +515,5 @@ export async function sesionRegistradaPorFecha(comision: string, fechaTexto: str
   });
   if (!r.ok) return null;
   const filas: any[] = await r.json();
-  const candidatas = unirSesionesLeidas(filas.filter((x) => x.document).map((x) => combinarSesion(idDoc(x.document), x.document.fields || {})))
-    .filter((s) => { const n = nombreComisionNorm(s.comisionNombre); return n && (n === objetivo || n.includes(objetivo) || objetivo.includes(n)); });
-  if (candidatas.length === 0) return null;
-  const hh = String(hora || "").match(/(\d{1,2}):(\d{2})/);
-  if (hh && candidatas.length > 1) {
-    const h = `${hh[1].padStart(2, "0")}:${hh[2]}`;
-    const exacta = candidatas.find((s) => String(s.hora || "").includes(h));
-    if (exacta) return exacta;
-  }
-  // La más completa (con detalle o resultado oficial) primero.
-  return candidatas.sort((a, b) => (b.fuentes.length - a.fuentes.length))[0];
+  return elegirSesion(unirSesionesLeidas(filas.filter((x) => x.document).map((x) => combinarSesion(idDoc(x.document), x.document.fields || {}))), comision, { camara, hora });
 }

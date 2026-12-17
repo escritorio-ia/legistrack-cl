@@ -1,7 +1,7 @@
 import { instalarCredencialFirestore, tokenNavegador, cuentaServicio, problemaCuenta, tokenAcceso } from "../services/credencialGoogle";
 instalarCredencialFirestore();
 import { sincronizarRegistroSesiones, sesionesRegistradasDeBoletin, sesionesRegistradasDeComision } from "../services/registroSesionesService";
-import { exigirSesion, credencialesValidas, fijarSesion, cerrarSesion, sesionActual, authConfigurada, demasiadosIntentos, registrarFallo, limpiarFallos } from "../services/authService";
+import { olvidarCuenta, exigirSesion, credencialesValidas, fijarSesion, cerrarSesion, sesionActual, authConfigurada, demasiadosIntentos, registrarFallo, limpiarFallos } from "../services/authService";
 import { generarInformeSesion } from "../services/informeSesionService";
 import { pasoTranscripcionAutomatica, estadoTranscripcionAutomatica, pasoEncadenado, leerControl, fijarControl, siguientePaso } from "../services/transcripcionAutomaticaService";
 import { resumenComisionesBoletin } from "../services/resumenBoletinService";
@@ -30,7 +30,7 @@ async function asegurarIndiceOficial() {
   try { const { indiceProyectos } = await import("../services/relacionadosService"); registrarIndiceOficial((await indiceProyectos()).items as any); }
   catch { /* sin listado: se usa lo demás (Senado en vivo, listas por comisión) */ }
 }
-import { compareSesionesDesc, isSessionDatePassed, mergeSesionesDuplicadas } from "../../src/utils/dateUtils";
+import { compareSesionesDesc, isSessionDatePassed, proximaSesionDe, mergeSesionesDuplicadas } from "../../src/utils/dateUtils";
 import {
   fetchProyectoFromSenado,
   fetchProyectosListadoFromSenado,
@@ -137,6 +137,9 @@ import {
   PLANTILLA_CSV
 } from "../services/pizarraService";
 
+import { revisarClaveImportacion, claveIgual, basePublica } from "../services/clavesServidor";
+import { fetchSeguro } from "../services/urlSegura";
+
 export const apiRouter = Router();
 // Cada petición queda etiquetada con su ruta, para contar qué gasta las lecturas de Firestore.
 apiRouter.use((req, _res, next) => contextoRuta.run(req.path, next));
@@ -224,6 +227,7 @@ apiRouter.post("/usuarios/:correo", async (req: Request, res: Response) => {
     if (correo === sesionActual(req)?.u && (req.body?.activo === false || req.body?.rol === "analista")) return res.status(400).json({ ok: false, error: "No puede desactivarse ni quitarse el rol de administrador a sí mismo." });
     if (req.body?.restablecer) { res.setHeader("Cache-Control", "no-store"); return res.json({ ok: true, claveTemporal: await m.restablecerClave(correo) }); }
     await m.actualizarUsuario(correo, { activo: req.body?.activo, rol: req.body?.rol, nombre: req.body?.nombre });
+    olvidarCuenta(correo);
     res.json({ ok: true });
   } catch (err: any) { res.status(400).json({ ok: false, error: err?.message || String(err) }); }
 });
@@ -643,8 +647,8 @@ apiRouter.get("/comisiones/tramitacion-ids", async (_req: Request, res: Response
 apiRouter.post("/comision/proyectos/importar", expressText({ type: "text/plain", limit: "5mb" }), async (req: Request, res: Response) => {
   let body: any = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); } }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importación inválido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   const comisionId = String(body?.comisionId || "");
   if (!/^(cd|senado)-[a-z0-9-]+$/.test(comisionId) || !/^\d+$/.test(String(body?.comiid || ""))) return res.status(400).json({ ok: false, error: "Comisión no válida." });
   try {
@@ -726,8 +730,8 @@ apiRouter.get("/proyectos/fichas/pendientes", async (req: Request, res: Response
 apiRouter.post("/proyectos/fichas/importar", expressText({ type: "text/plain", limit: "5mb" }), async (req: Request, res: Response) => {
   let body: any = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); } }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importación inválido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   try {
     const { importarFicha } = await import("../services/fichasProyectoService");
     const r = await importarFicha(String(body?.boletin || ""), String(body?.xml || ""));
@@ -740,7 +744,7 @@ apiRouter.post("/sesion/informe-acta", async (req: Request, res: Response) => {
   try {
     const { generarInformeDesdeActa } = await import("../services/informeSesionService");
     const b = req.body || {};
-    res.json(await generarInformeDesdeActa({ comision: String(b.comision || ""), fecha: String(b.fecha || ""), hora: b.hora ? String(b.hora) : undefined, tabla: Array.isArray(b.tabla) ? b.tabla.map(String) : [], boletines: Array.isArray(b.boletines) ? b.boletines.map(String) : [] }));
+    res.json(await generarInformeDesdeActa({ comision: String(b.comision || ""), fecha: String(b.fecha || ""), hora: b.hora ? String(b.hora) : undefined, camara: b.camara ? String(b.camara) : undefined, tabla: Array.isArray(b.tabla) ? b.tabla.map(String) : [], boletines: Array.isArray(b.boletines) ? b.boletines.map(String) : [] }));
   } catch (err: any) { res.json({ disponible: false, motivo: err?.message || String(err) }); }
 });
 
@@ -1212,8 +1216,8 @@ apiRouter.post("/camara/citaciones/importar", expressText({ type: "text/plain", 
   if (typeof body === "string") {
     try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importación inválido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   const html = String(body?.html || "");
   if (html.length < 200) return res.status(400).json({ ok: false, error: "Falta el HTML de la página de citaciones." });
   try {
@@ -1274,8 +1278,8 @@ apiRouter.get("/proyecto/:id/ficha-ejecutiva", async (req: Request, res: Respons
 apiRouter.post("/camara/sesion/importar", expressText({ type: "text/plain", limit: "10mb" }), async (req: Request, res: Response) => {
   let body: any = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); } }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importación inválido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   try { res.json({ ok: true, ...(await importarSesionCamara(body)) }); }
   catch (err: any) { res.status(422).json({ ok: false, error: err?.message || String(err) }); }
 });
@@ -1288,8 +1292,8 @@ apiRouter.get("/camara/comisiones-prm", async (_req: Request, res: Response) => 
 apiRouter.post("/camara/documentos/importar", expressText({ type: "text/plain", limit: "10mb" }), async (req: Request, res: Response) => {
   let body: any = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); } }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importación inválido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   try { res.json({ ok: true, ...(await importarDocumentosCamara(body)) }); }
   catch (err: any) { res.status(422).json({ ok: false, error: err?.message || String(err) }); }
 });
@@ -1307,8 +1311,8 @@ apiRouter.get("/comision/:id/sesiones-camara", async (req: Request, res: Respons
 apiRouter.post("/camara/actas/importar", expressText({ type: "text/plain", limit: "8mb" }), async (req: Request, res: Response) => {
   let body: any = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); } }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importación inválido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   try { res.json({ ok: true, ...(await importarActaCamara(body)) }); }
   catch (err: any) { res.status(422).json({ ok: false, error: err?.message || String(err) }); }
 });
@@ -1319,8 +1323,8 @@ apiRouter.post("/senado/citaciones/importar", expressText({ type: "text/plain", 
   if (typeof body === "string") {
     try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); }
   }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importación inválido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   if (!body?.raw || !Array.isArray(body.raw.data)) return res.status(400).json({ ok: false, error: "Falta la respuesta de web-back.senado.cl." });
   try {
     const r = await importarCitacionesSenado(body.raw);
@@ -1334,8 +1338,8 @@ apiRouter.post("/senado/citaciones/importar", expressText({ type: "text/plain", 
 apiRouter.post("/senado/sesiones/importar", expressText({ type: "text/plain", limit: "5mb" }), async (req: Request, res: Response) => {
   let body: any = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); } }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importación inválido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   const id = String(body?.idComision || "");
   if (!/^\d+$/.test(id) || !Array.isArray(body?.sesiones)) return res.status(400).json({ ok: false, error: "Faltan idComision o sesiones." });
   try { const n = await importarSesionesSenado(id, body.sesiones); res.json({ ok: true, sesiones: n, registro: await registrarTrasImportar() }); }
@@ -1345,8 +1349,8 @@ apiRouter.post("/senado/sesiones/importar", expressText({ type: "text/plain", li
 apiRouter.post("/senado/sesiones/detalle/importar", expressText({ type: "text/plain", limit: "10mb" }), async (req: Request, res: Response) => {
   let body: any = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); } }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importación inválido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   if (!Array.isArray(body?.detalles)) return res.status(400).json({ ok: false, error: "Faltan detalles." });
   try {
     const n = await importarDetallesSesionesSenado(body.detalles.slice(0, 60));
@@ -1392,8 +1396,8 @@ apiRouter.post("/camara/resultados/importar", expressText({ type: "text/plain", 
   if (ORIGEN_CAMARA.test(origen)) res.setHeader("Access-Control-Allow-Origin", origen);
   let body: any = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); } }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importación inválido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   const html = String(body?.html || "");
   if (html.length < 200) return res.status(400).json({ ok: false, error: "Falta el HTML de la página de resultados." });
   try { const r = await importarResultadosCamara(html, String(body?.semana || "")); res.json({ ok: true, ...r, registro: await registrarTrasImportar() }); }
@@ -1735,12 +1739,10 @@ apiRouter.get("/comision/:id", async (req: Request, res: Response) => {
       fullComision.sesiones.map((s: any) => (isSessionDatePassed(s.fecha) ? { ...s, completada: true } : s))
     ).sort(compareSesionesDesc);
 
-    // Una "próxima sesión" cuya fecha ya pasó no es próxima: se reemplaza por la
-    // siguiente citación futura real, o se omite si no hay ninguna.
-    if (fullComision.proximaSesion && isSessionDatePassed(fullComision.proximaSesion.fecha)) {
-      const futura = fullComision.sesiones.find((s: any) => s.fecha && !isSessionDatePassed(s.fecha));
-      fullComision.proximaSesion = futura ? { ...futura } : undefined;
-    }
+    // La próxima sesión es la citación futura más cercana; si ya pasó y no hay otra, se omite.
+    const futura = proximaSesionDe(fullComision.sesiones as any[]);
+    if (futura) fullComision.proximaSesion = { ...futura };
+    else if (fullComision.proximaSesion && isSessionDatePassed(fullComision.proximaSesion.fecha)) fullComision.proximaSesion = undefined;
 
     // El listado oficial no respondió al servidor: se usa el que guardó la extensión desde el navegador (hasta 7 días).
     if (fullComision.proyectosFuente !== "vivo") {
@@ -2049,7 +2051,7 @@ async function pasoAuto(req: Request, res: Response) {
   if (!secreto) return res.status(503).json({ ok: false, error: "Falta CRON_SECRET en Vercel." });
   // Se toleran espacios o saltos de línea sobrantes al copiar la clave.
   const recibido = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
-  if (recibido !== secreto) return res.status(401).json({ ok: false, error: `No autorizado: la clave recibida no coincide con CRON_SECRET de Vercel (largo recibido ${recibido.length}, esperado ${secreto.length}).` });
+  if (!claveIgual(recibido, secreto)) return res.status(401).json({ ok: false, error: "No autorizado: la clave recibida no coincide con CRON_SECRET de Vercel." });
   // Con ?segundoPlano=1 responde al instante y sigue trabajando (para programadores con límite de espera corto,
   // como cron-job.org). Usa el "waitUntil" de Vercel para que la función no se detenga al responder.
   if (req.query.segundoPlano === "1") {
@@ -2063,7 +2065,7 @@ async function pasoAuto(req: Request, res: Response) {
     // Si la transcripción está iniciada desde el navegador, la tarea diaria retoma la cadena.
     const control = await leerControl();
     if (control.activa && r.ok && !["nada", "tope", "inactiva", "sin_youtube", "ocupado"].includes(r.accion)) {
-      const sig = siguientePaso(control.base || baseDe(req));
+      const sig = siguientePaso(baseDe(req));
       const ctx = (globalThis as any)[Symbol.for("@vercel/request-context")]?.get?.();
       if (ctx?.waitUntil) ctx.waitUntil(sig); else await sig;
     }
@@ -2073,8 +2075,7 @@ async function pasoAuto(req: Request, res: Response) {
 }
 /** Dirección pública de la app (para que se llame a sí misma). */
 function baseDe(req: Request): string {
-  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "");
-  return host ? `https://${host.split(",")[0].trim()}` : (process.env.VERCEL_PROJECT_PRODUCTION_URL ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}` : "");
+  return basePublica(String(req.headers["x-forwarded-host"] || req.headers.host || ""));
 }
 // Iniciar y detener desde el navegador (exige sesión iniciada en la app).
 apiRouter.post("/transcripcion/automatica/iniciar", async (req: Request, res: Response) => {
@@ -2096,9 +2097,8 @@ apiRouter.post("/transcripcion/automatica/detener", async (_req: Request, res: R
 apiRouter.post("/transcripcion/automatica/extension", expressText({ type: "text/plain", limit: "100kb" }), async (req: Request, res: Response) => {
   let body: any = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); } }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (!token) return res.status(503).json({ ok: false, error: "Falta CITACIONES_IMPORT_TOKEN en Vercel." });
-  if (body?.token !== token) return res.status(401).json({ ok: false, error: "Clave de importación inválida." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   const ctx = (globalThis as any)[Symbol.for("@vercel/request-context")]?.get?.();
   const enFondo = (p: Promise<any>) => { if (ctx?.waitUntil) ctx.waitUntil(p); return p; };
   try {
@@ -2108,7 +2108,7 @@ apiRouter.post("/transcripcion/automatica/extension", expressText({ type: "text/
     else if (body.accion === "paso") {
       // Respaldo mientras el navegador está abierto: si está en marcha y no hay paso en curso, da un empujón a la cadena.
       const control = await leerControl();
-      if (control.activa) enFondo(pasoEncadenado(control.base || base));
+      if (control.activa) enFondo(pasoEncadenado(base));
     }
     const e = await estadoTranscripcionAutomatica();
     res.json({ ok: true, activa: !!e.control?.activa, servidor: e.configuracion.activa, tramosHoy: e.tramosHoy, maxTramosDia: e.configuracion.maxTramosDia, porEstado: e.porEstado, ultimoPaso: e.control?.ultimoPaso || null });
@@ -2118,7 +2118,7 @@ apiRouter.get("/transcripcion/automatica/paso", pasoAuto);
 apiRouter.post("/transcripcion/automatica/paso", pasoAuto);
 // Comisiones prioritarias de la transcripción automática (se completan una a una, en este orden).
 apiRouter.post("/transcripcion/automatica/prioridad", async (req: Request, res: Response) => {
-  const lista = (Array.isArray(req.body?.comisiones) ? req.body.comisiones : []).map((x: any) => String(x).trim()).filter((x: string) => /^(cd|sr)-[a-z0-9-]+$/.test(x)).slice(0, 10);
+  const lista = (Array.isArray(req.body?.comisiones) ? req.body.comisiones : []).map((x: any) => String(x).trim()).filter((x: string) => /^(cd|senado)-[a-z0-9-]+$/.test(x)).slice(0, 10);
   try { await fijarControl({ prioridad: lista } as any); res.json({ ok: true, prioridad: lista }); }
   catch (err: any) { res.status(500).json({ ok: false, error: err?.message || String(err) }); }
 });
@@ -2149,6 +2149,7 @@ apiRouter.post("/sesion/informe", async (req: Request, res: Response) => {
     tabla: (Array.isArray(b.tabla) ? b.tabla : []).map((t: any) => str(t, 1500)).slice(0, 40),
     boletines: (Array.isArray(b.boletines) ? b.boletines : []).map((t: any) => str(t, 20)).slice(0, 40),
     comision: str(b.comision, 200), fecha: str(b.fecha, 80), parcial: !!b.parcial,
+    camara: b.camara === "Senado" || b.camara === "Cámara" ? b.camara : undefined, hora: str(b.hora, 40),
   }));
 });
 
@@ -2162,8 +2163,8 @@ apiRouter.get("/sala", async (_req: Request, res: Response) => {
 apiRouter.post("/senado/sala/importar", expressText({ type: "text/plain", limit: "5mb" }), async (req: Request, res: Response) => {
   let body: any = req.body;
   if (typeof body === "string") { try { body = JSON.parse(body); } catch { return res.status(400).json({ ok: false, error: "Cuerpo no es JSON válido." }); } }
-  const token = process.env.CITACIONES_IMPORT_TOKEN;
-  if (token && body?.token !== token) return res.status(401).json({ ok: false, error: "Token de importación inválido." });
+  const rechazo = revisarClaveImportacion(body?.token);
+  if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   if (!body?.raw || !Array.isArray(body.raw.data)) return res.status(400).json({ ok: false, error: "Falta la tabla semanal de web-back.senado.cl." });
   try { res.json({ ok: true, ...(await importarTablaSenado(body.raw)) }); }
   catch (err: any) { res.status(422).json({ ok: false, error: err?.message || String(err) }); }
@@ -2349,10 +2350,8 @@ En ambos campos usa EXCLUSIVAMENTE los títulos, países y fuentes entregados ar
     }
   }
 
-  const paises = Array.from(new Set(resultados.map(r => r.pais)));
-  const chilenos = resultados.filter(r => r.pais === "Chile");
-  const textoFallback = `El examen de derecho comparado sobre "${query}" reúne registros en ${paises.length} jurisdicciones (${paises.join(", ")}). ${chilenos.length > 0 ? `En Chile, el marco regulatorio central corresponde a ${chilenos.map(c => c.titulo).join(", ")}. ` : ""}A nivel internacional, los ordenamientos consultados establecen directrices focalizadas en estándares regulatorios, deberes de cumplimiento y regímenes de fiscalización.`;
-  res.json({ texto: textoFallback });
+  // Sin IA no hay análisis: se informa, en vez de entregar un texto genérico.
+  res.status(503).json({ error: "La IA no respondió; no se redactó el análisis." });
 });
 
 // Informe Técnico por SECCIONES: cada llamada redacta una parte (introducción,
@@ -2544,6 +2543,9 @@ No inventes disposiciones que no estén en el texto entregado bajo ninguna circu
   }
 
   const puntosHeuristicos = extraerPuntosHeuristicos(query, resultado, textoFuente);
+  if (puntosHeuristicos.length === 0) {
+    return res.json({ puntos: [], disponible: false, mensaje: "No se pudo analizar el contenido de la norma; revise el enlace oficial directamente.", aiDiagnostics: diagnosticoIA });
+  }
   res.json({ puntos: puntosHeuristicos, disponible: true, heuristico: true, aiDiagnostics: diagnosticoIA, proveniencia });
 });
 
@@ -2970,7 +2972,8 @@ PÁGINA 3:
     console.warn("Could not generate AI report with LLM:", err);
   }
 
-  if (reportPages.length === 0) {
+  const generado = reportPages.length > 0;
+  if (!generado) {
     // Ningún proveedor de IA respondió (sin claves configuradas, cuota agotada, o
     // error de red). En vez de simular un informe con contenido genérico que
     // aparenta describir una sesión real sin serlo, se deja explícito que el
@@ -3012,6 +3015,7 @@ Los acuerdos de esta sesión no pudieron sintetizarse automáticamente. Consulta
 
   res.json({
     success: true,
+    generado,
     documento: documentObj,
     reportContent: reportPages,
     transcriptAvailable: !!transcript,
@@ -3263,18 +3267,8 @@ apiRouter.get("/opendata/descargar", async (req: Request, res: Response) => {
   if (!url || !/^https?:\/\//i.test(url)) {
     return res.status(400).json({ error: "Se requiere un parámetro 'url' http(s) válido." });
   }
-  let host = "";
   try {
-    host = new URL(url).hostname.toLowerCase();
-  } catch {
-    return res.status(400).json({ error: "URL inválida." });
-  }
-  if (host === "localhost" || host === "127.0.0.1" || host.endsWith(".local") || /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(host)) {
-    return res.status(400).json({ error: "No se permite descargar desde direcciones internas." });
-  }
-
-  try {
-    const fileRes = await fetchConTimeout(url, 20000);
+    const fileRes = await fetchSeguro(url, { signal: AbortSignal.timeout(20000) });
     if (!fileRes.ok) {
       return res.status(502).json({ error: `La fuente respondió HTTP ${fileRes.status}` });
     }

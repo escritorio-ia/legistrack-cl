@@ -150,7 +150,10 @@ export function validarInforme(raw: any, segmentos: SegmentoInforme[], boletines
   // Cada segmento cubre desde su inicio hasta el inicio del siguiente: en transcripciones con turnos largos
   // (una intervención de 20 minutos en un solo segmento) el minuto citado puede caer a mitad del turno.
   const ordenados = segmentos.filter((g) => isFinite(Number(g.segundos))).slice().sort((a, b) => a.segundos - b.segundos);
-  const tramos = ordenados.map((g, k) => ({ desde: g.segundos - TOLERANCIA, hasta: (ordenados[k + 1]?.segundos ?? g.segundos + 1800) + TOLERANCIA, orador: norm(g.orador) }));
+  // Pero no más allá de lo que tomaría decir su texto (muy pausado, 1 palabra por segundo): una frase corta seguida de
+  // un largo vacío no respalda un minuto en medio de ese vacío.
+  const alcance = (g: SegmentoInforme) => g.segundos + Math.max(60, String(g.texto || "").split(/\s+/).filter(Boolean).length);
+  const tramos = ordenados.map((g, k) => ({ desde: g.segundos - TOLERANCIA, hasta: Math.min(ordenados[k + 1]?.segundos ?? Infinity, alcance(g)) + TOLERANCIA, orador: norm(g.orador) }));
   const minutoValido = (v: unknown, orador?: string): number | null => {
     const s = minutoASegundos(v);
     if (!isFinite(s)) return null;

@@ -34,6 +34,9 @@ export interface YouTubeTranscriptModalProps {
   videoId?: string;
   comisionNombre: string;
   sesionFecha: string;
+  /** Hora y cámara de la sesión: distinguen comisiones del mismo nombre y dos sesiones del mismo día. */
+  sesionHora?: string | null;
+  camara?: "Cámara" | "Senado";
   materia?: string;
   /** Tabla oficial de la citación (puntos a tratar). De ella salen los boletines con que se ordena la sesión. */
   tabla?: string[];
@@ -112,7 +115,9 @@ export async function obtenerAnalisisVideo(
   } catch { /* se analiza de nuevo */ }
 
   const det: any = await fetch(`/api/videos/${id}/detalle`).then(r => r.json()).catch(() => null);
-  const total = det?.partes || 1;
+  // Sin duración no se sabe cuántas partes tiene el video: no se analiza solo el comienzo como si fuera todo.
+  if (!det?.segundos || !det.partes) return "";
+  const total = det.partes;
   const duracion = det?.segundos || null;
   const acumuladas: ParteAnalisis[] = [];
   for (let parte = 0; parte < total; parte++) {
@@ -144,6 +149,8 @@ export default function YouTubeTranscriptModal({
   videoId,
   comisionNombre,
   sesionFecha,
+  sesionHora,
+  camara,
   materia,
   tabla,
   boletines,
@@ -242,8 +249,8 @@ export default function YouTubeTranscriptModal({
       ]);
       if (cancelado.current) return;
       if (det?.segundos) setDuracion(det.segundos);
-      setTotalPartesT(det?.partesTranscripcion ?? null);
       const previasT: ParteTranscripcion[] = Array.isArray(guardadoT?.partes) ? guardadoT.partes : [];
+      setTotalPartesT(guardadoT?.completo ? previasT.length : det?.segundos ? det.partesTranscripcion ?? null : null);
       setPartesT(previasT);
       setEstadoT(previasT.some(p => p.disponible) ? "listo" : "sin");
       setMensajeT(previasT.length && !guardadoT?.completo ? "La transcripción guardada está incompleta; puede continuarla." : "");
@@ -264,13 +271,23 @@ export default function YouTubeTranscriptModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, id, claveIndice, hayTranscripcion]);
 
-  const metaGuardado = () => ({ titulo: videoTitle, comision: comisionNombre, fecha: sesionFecha, duracion, ...indice, ...(indice.boletines.length ? { boletines: arrayUnion(...indice.boletines) } : {}) });
+  const metaGuardado = () => ({ titulo: videoTitle, comision: comisionNombre, fecha: sesionFecha, ...(sesionHora ? { hora: sesionHora } : {}), ...(camara ? { camara } : {}), duracion, ...indice, ...(indice.boletines.length ? { boletines: arrayUnion(...indice.boletines) } : {}) });
 
   // Paso 1: transcripción automática por tramos de 10 minutos (se guarda a medida que avanza).
   const transcribir = async (): Promise<{ partes: ParteTranscripcion[]; completa: boolean } | null> => {
     if (!id) return null;
     setEstadoT("transcribiendo");
-    const total = totalPartesT || 1;
+    // Sin la duración no se sabe cuántos tramos hay: se pregunta de nuevo y, si no se obtiene, no se transcribe a medias.
+    let total = totalPartesT, segundos = duracion;
+    if (!total) {
+      const det = await fetch(`/api/videos/${id}/detalle`).then(r => r.json()).catch(() => null);
+      if (det?.segundos && det.partesTranscripcion) { total = det.partesTranscripcion; segundos = det.segundos; setTotalPartesT(total); setDuracion(segundos); }
+    }
+    if (!total) {
+      setEstadoT(partesT.some(p => p.disponible) ? "listo" : "error");
+      setMensajeT("No se pudo obtener la duración del video, así que no se sabe cuántos tramos transcribir. Intente de nuevo en unos minutos.");
+      return null;
+    }
     const acumuladas: ParteTranscripcion[] = partesT.filter(p => p.disponible);
     // Además de los boletines de la tabla, se guardan los que se mencionan en lo dicho: así la transcripción
     // aparece en todo proyecto del que se habló en la sesión.
@@ -283,7 +300,7 @@ export default function YouTubeTranscriptModal({
       if (cancelado.current) return null;
       if (acumuladas.some(p => p.parte === parte)) continue;
       setMensajeT(`Transcribiendo tramo ${parte + 1} de ${total} (10 minutos de video cada uno)…`);
-      const qs = new URLSearchParams({ modo: "transcripcion", parte: String(parte), ...(duracion ? { duracion: String(duracion) } : {}), comision: comisionNombre || "", fecha: sesionFecha || "", materia: materia || "" });
+      const qs = new URLSearchParams({ modo: "transcripcion", parte: String(parte), ...(segundos ? { duracion: String(segundos) } : {}), comision: comisionNombre || "", fecha: sesionFecha || "", materia: materia || "" });
       let r: ParteTranscripcion;
       try { r = await fetch(`/api/videos/${id}/analisis?${qs}`).then(x => x.json()); }
       catch { r = { disponible: false, motivo: "No se pudo conectar con el servidor.", parte, desde: parte * 600, hasta: null }; }
@@ -301,8 +318,7 @@ export default function YouTubeTranscriptModal({
       if (acumuladas.length % 3 === 0) guardar(false);
     }
     setEstadoT("listo");
-    setMensajeT("");
-    guardar(true);
+    setMensajeT((await guardar(true)) ? "" : "La transcripción está en pantalla, pero no se pudo guardar. No cierre esta ventana sin copiarla.");
     return { partes: acumuladas, completa: true };
   };
 
@@ -317,12 +333,12 @@ export default function YouTubeTranscriptModal({
     try {
       const r = await fetch("/api/sesion/informe", {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ segmentos: segs, tabla: puntosTabla, boletines: boletinesSesion, comision: comisionNombre, fecha: sesionFecha, parcial: !completa })
+        body: JSON.stringify({ segmentos: segs, tabla: puntosTabla, boletines: boletinesSesion, comision: comisionNombre, fecha: sesionFecha, hora: sesionHora || undefined, camara, parcial: !completa })
       }).then(x => x.json());
       if (cancelado.current) return;
       if (!r?.disponible) { setEstadoI("error"); setMensajeI(r?.motivo || "No se pudo generar el informe."); return; }
       setInforme(normalizarInforme(r.informe)); setEstadoI("listo"); setMensajeI("");
-      saveInformeSesion(id, { informe: r.informe, ...metaGuardado() });
+      if (!(await saveInformeSesion(id, { informe: r.informe, ...metaGuardado() }))) setMensajeT("El informe está en pantalla, pero no se pudo guardar.");
     } catch {
       if (!cancelado.current) { setEstadoI("error"); setMensajeI("No se pudo conectar con el servidor."); }
     } finally {
@@ -330,17 +346,17 @@ export default function YouTubeTranscriptModal({
     }
   };
 
-  const transcripcionIncompleta = partesT.filter(p => p.disponible).length < (totalPartesT || 1);
+  const transcripcionIncompleta = partesT.filter(p => p.disponible).length < (totalPartesT ?? Infinity);
   // Informe desde el acta oficial (sin transcripción): mismo formato, sin minutos, verificado contra el acta.
   const [mensajeActa, setMensajeActa] = useState("");
   const crearInformeActa = async () => {
     setEstadoI("generando"); setMensajeActa(""); setMensajeI("");
     setAvanceI({ inicio: Date.now(), esperado: 60_000 });
     try {
-      const r = await fetch("/api/sesion/informe-acta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ comision: comisionNombre, fecha: sesionFecha, tabla: puntosTabla, boletines: indice.boletines }) }).then(x => x.json());
+      const r = await fetch("/api/sesion/informe-acta", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ comision: comisionNombre, fecha: sesionFecha, hora: sesionHora || undefined, camara, tabla: puntosTabla, boletines: indice.boletines }) }).then(x => x.json());
       if (!r?.disponible) { setEstadoI(informe ? "listo" : "error"); setMensajeActa(r?.motivo || "No se pudo generar el informe desde el acta."); return; }
       setInforme(normalizarInforme(r.informe)); setEstadoI("listo");
-      await saveInformeSesion(claveInforme, { informe: r.informe, ...metaGuardado() });
+      if (!(await saveInformeSesion(claveInforme, { informe: r.informe, ...metaGuardado() }))) setMensajeActa("El informe está en pantalla, pero no se pudo guardar.");
     } catch { setEstadoI(informe ? "listo" : "error"); setMensajeActa("No fue posible consultar el servidor."); }
     finally { setAvanceI(null); }
   };
@@ -396,18 +412,19 @@ export default function YouTubeTranscriptModal({
     setGuardandoNotas(true);
     try {
       await onGuardarNotas?.(notasLocal);
-      if (claveInforme) await saveInformeSesion(claveInforme, { notasAnalista: notasLocal, comision: comisionNombre, fecha: sesionFecha });
+      if (claveInforme && !(await saveInformeSesion(claveInforme, { notasAnalista: notasLocal, comision: comisionNombre, fecha: sesionFecha }))) throw new Error("No se pudieron guardar las notas. Siguen en pantalla: intente de nuevo.");
       setEditandoNotas(false);
-    } finally { setGuardandoNotas(false); }
+    } catch (e: any) { alert(e?.message || "No se pudieron guardar las notas."); }
+    finally { setGuardandoNotas(false); }
   };
   const quienEdita = async () => { try { const a = await fetch("/api/auth/estado").then(r => r.json()); return a?.usuario || "analista"; } catch { return "analista"; } };
   const guardarEdicion = async () => {
     const meta = { editadoEn: new Date().toISOString(), editadoPor: await quienEdita() };
-    await saveInformeSesion(claveInforme, { textoEditado: borrador, ...meta });
+    if (!(await saveInformeSesion(claveInforme, { textoEditado: borrador, ...meta }))) { alert("No se pudo guardar la edición. El texto sigue en pantalla: intente de nuevo."); return; }
     setTextoEditado(borrador); setEdicionMeta(meta); setEditandoInforme(false); setVerOriginal(false);
   };
   const descartarEdicion = async () => {
-    await saveInformeSesion(claveInforme, { textoEditado: "", editadoEn: "", editadoPor: "" });
+    if (!(await saveInformeSesion(claveInforme, { textoEditado: "", editadoEn: "", editadoPor: "" }))) { alert("No se pudo descartar la edición: intente de nuevo."); return; }
     setTextoEditado(null); setEdicionMeta(null); setVerOriginal(false);
   };
 

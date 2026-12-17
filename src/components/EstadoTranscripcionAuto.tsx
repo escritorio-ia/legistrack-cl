@@ -4,7 +4,7 @@ import { DIPUTADOS_COMISIONES_DETALLE, SENADO_COMISIONES_DETALLE } from "../data
 
 const OPCIONES_COMISION = [
   ...(DIPUTADOS_COMISIONES_DETALLE as any[]).map((c) => ({ id: `cd-${c.id}`, nombre: `Cámara · ${c.nombre}` })),
-  ...(SENADO_COMISIONES_DETALLE as any[]).map((c) => ({ id: `sr-${c.id}`, nombre: `Senado · ${c.nombre}` })),
+  ...(SENADO_COMISIONES_DETALLE as any[]).map((c) => ({ id: `senado-${c.id}`, nombre: `Senado · ${c.nombre}` })),
 ];
 const nombreComision = (id: string) => OPCIONES_COMISION.find((o) => o.id === id)?.nombre || id;
 
@@ -13,7 +13,7 @@ const ETIQUETAS: Record<string, string> = {
   sin_video: "sin video en el canal", error: "con error", buscando_video: "buscando video",
 };
 const ACCION: Record<string, string> = {
-  transcribir: "Transcribió", informe: "Redactó informe", sin_video: "Sin video", ya_transcrita: "Ya estaba transcrita",
+  transcribir: "Transcribió", informe: "Redactó informe", sin_video: "Sin video", error_busqueda: "No se pudo buscar el video", ya_transcrita: "Ya estaba transcrita",
   nada: "No queda nada por transcribir", tope: "Tope diario alcanzado", sin_credito: "Gemini sin saldo (en pausa)", inactiva: "Desactivada en el servidor", ocupado: "Otro paso en curso", error: "Error",
 };
 

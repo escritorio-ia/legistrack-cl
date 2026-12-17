@@ -27,6 +27,8 @@ export interface ComisionHistorial {
   compromisos: { texto: string; responsable: string; fecha: string; videoId?: string; segundos?: number }[];
   pendientes: string[];
   informeOficial: { titulo: string; url: string; fecha?: string } | null;
+  /** ¿Se pudo leer el texto del informe oficial? */
+  informeLeido?: boolean;
   /** Actas oficiales de sesión (Cámara) disponibles para esta comisión. */
   actas?: { fecha: string; numero: string; url: string }[];
   /** Presentaciones de invitados (Senado), con enlace al documento. */

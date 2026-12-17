@@ -62,6 +62,8 @@ export default function TranscripcionesSesiones({ cargar, clave, titulo, descrip
           videoId={abierto.r.videoId}
           comisionNombre={abierto.r.comision || ""}
           sesionFecha={abierto.r.fecha || ""}
+          sesionHora={abierto.r.hora}
+          camara={abierto.r.camara}
           tabla={abierto.r.tabla}
           boletines={abierto.r.boletines}
           vistaInicial={abierto.vista}

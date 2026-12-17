@@ -71,6 +71,11 @@ export function compareSesionesDesc(a: { fecha?: string; id?: string }, b: { fec
   return (b.id || "").localeCompare(a.id || "");
 }
 
+/** La sesión futura (o de hoy) más cercana. undefined si no hay ninguna con fecha reconocible. */
+export function proximaSesionDe<T extends { fecha?: string }>(sesiones: T[]): T | undefined {
+  return sesiones.filter((s) => parseFechaSesion(s.fecha) && !isSessionDatePassed(s.fecha)).sort(compareSesionesDesc).pop();
+}
+
 export function getDaysRemaining(fechaStr?: string): string {
   const d = parseFechaSesion(fechaStr);
   if (!d) return "Convocada";

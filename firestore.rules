@@ -1,14 +1,19 @@
 rules_version = '2';
 // Legislación++ · reglas de Firestore.
-// Solo pueden leer y escribir quienes ingresaron a la app (el servidor les entrega un pase temporal de Firebase).
-// La colección "usuarios" (cuentas y contraseñas cifradas) queda fuera del alcance del navegador: solo la usa el
+// Solo pueden leer y escribir quienes ingresaron a la app (el servidor les entrega un pase temporal de Firebase), y
+// solo en las colecciones que el navegador usa (COLLECTIONS en src/services/firebaseService.ts). Todo lo demás
+// (cuentas de usuario, cola de transcripción, registro de sesiones, actas, fichas…) lo lee y escribe únicamente el
 // servidor, con su cuenta de servicio, que no depende de estas reglas.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /{coleccion}/{document=**} {
       allow read, write: if request.auth != null
         && request.auth.token.app == "legislacion"
-        && coleccion != "usuarios";
+        && coleccion in [
+          "informes_comisiones", "sesiones_completadas", "citaciones_custom", "alertas_legislativas",
+          "notas_colaborativas", "historial_proyectos", "derecho_comparado_informes", "datasets_estadisticos",
+          "topicos_alertas", "analisis_videos_sesion"
+        ];
     }
   }
 }

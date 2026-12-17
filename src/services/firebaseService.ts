@@ -2,6 +2,8 @@ import { normalizarBoletin } from "../utils/boletines";
 import { initializeApp, getApps, getApp } from "firebase/app";
 import {
   getFirestore,
+  initializeFirestore,
+  runTransaction,
   collection,
   doc,
   setDoc,
@@ -35,7 +37,8 @@ let storage: any = null;
 try {
   if (typeof window !== "undefined") {
     app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApp();
-    db = getFirestore(app);
+    // Los campos sin valor se omiten; si no, Firestore rechaza el documento completo.
+    try { db = initializeFirestore(app, { ignoreUndefinedProperties: true }); } catch { db = getFirestore(app); }
     storage = getStorage(app);
   }
 } catch (err) {
@@ -54,10 +57,15 @@ export async function conectarFirebase(): Promise<boolean> {
   try {
     const { getAuth, signInWithCustomToken } = await import("firebase/auth");
     const auth = getAuth(app);
-    if (auth.currentUser) return true;
+    await auth.authStateReady();
     const r = await fetch("/api/firebase/token", { credentials: "same-origin" });
+    if (r.status === 401) { await auth.signOut(); return false; }
     const d = await r.json().catch(() => null);
-    if (!d?.disponible || !d.token) return false;
+    if (!d?.disponible || !d.token) return !!auth.currentUser;
+    // El navegador recuerda la sesión anterior de Firestore: solo se reutiliza si es de la misma cuenta.
+    const uid = JSON.parse(atob(String(d.token).split(".")[1].replace(/-/g, "+").replace(/_/g, "/"))).uid;
+    if (auth.currentUser?.uid === uid) return true;
+    if (auth.currentUser) await auth.signOut();
     await signInWithCustomToken(auth, d.token);
     return true;
   } catch (err) {
@@ -278,19 +286,16 @@ export async function saveSesionVinculadaAProyecto(boletinId: string, sesion: Se
   boletinId = claveBoletin(boletinId);
   try {
     const docRef = doc(db, COLLECTIONS.HISTORIAL_PROYECTOS, boletinId);
-    const snap = await getDoc(docRef);
-    const existentes: SesionVinculadaProyecto[] = snap.exists() ? (snap.data().sesionesVinculadas || []) : [];
-    const idx = existentes.findIndex(s => s.sesionId === sesion.sesionId);
-    if (idx >= 0) {
-      existentes[idx] = { ...existentes[idx], ...sesion };
-    } else {
-      existentes.push(sesion);
-    }
-    await setDoc(docRef, {
-      boletinId,
-      sesionesVinculadas: existentes,
-      updatedAt: new Date().toISOString()
-    }, { merge: true });
+    // En una transacción: varias sesiones vinculadas a la vez no se pisan entre sí.
+    await runTransaction(db, async (tx) => {
+      const snap = await tx.get(docRef);
+      const existentes: SesionVinculadaProyecto[] = snap.exists() ? ((snap.data() as any).sesionesVinculadas || []) : [];
+      const idx = existentes.findIndex(s => s.sesionId === sesion.sesionId);
+      // Un dato que ahora no viene no borra el que ya estaba.
+      const conValor = Object.fromEntries(Object.entries(sesion).filter(([, v]) => v !== undefined)) as unknown as SesionVinculadaProyecto;
+      if (idx >= 0) existentes[idx] = { ...existentes[idx], ...conValor }; else existentes.push(conValor);
+      tx.set(docRef, { boletinId, sesionesVinculadas: existentes, updatedAt: new Date().toISOString() }, { merge: true });
+    });
     return true;
   } catch (err) {
     console.warn(`Error linking session to proyecto ${boletinId} in Firestore:`, err);
@@ -499,6 +504,8 @@ export interface RegistroVideoSesion {
   titulo?: string;
   comision?: string;
   fecha?: string;
+  hora?: string;
+  camara?: "Cámara" | "Senado";
   tabla?: string[];
   boletines: string[];
   tieneInforme?: boolean;
@@ -524,6 +531,8 @@ function agruparRegistrosVideo(docs: { id: string; data: any }[]): RegistroVideo
     else if (x.tipo === "transcripcion") { r.tieneTranscripcion = conPartes; r.transcripcionCompleta = !!x.completo; }
     else { r.tieneAnalisis = conPartes; r.analisisCompleto = !!x.completo; }
     r.titulo = r.titulo || x.titulo; r.comision = r.comision || x.comision; r.fecha = r.fecha || x.fecha;
+    r.hora = r.hora || x.hora;
+    r.camara = r.camara || x.camara || (/^senado-/.test(x.comisionId || "") ? "Senado" : /^cd-/.test(x.comisionId || "") ? "Cámara" : undefined);
     r.tabla = r.tabla || (Array.isArray(x.tabla) ? x.tabla : undefined);
     r.boletines = Array.from(new Set([...r.boletines, ...(Array.isArray(x.boletines) ? x.boletines : [])]));
     r.actualizado = [r.actualizado, x.updatedAt].filter(Boolean).sort().slice(-1)[0];
@@ -755,15 +764,16 @@ export async function saveTopicosAlertasToFirestore(keywords: string[]): Promise
   }
 }
 
-export async function getTopicosAlertasFromFirestore(): Promise<string[]> {
-  if (!db) return [];
+/** null si no se pudo leer (distinto de una lista vacía, para no guardar encima). */
+export async function getTopicosAlertasFromFirestore(): Promise<string[] | null> {
+  if (!db) return null;
   try {
     const docRef = doc(db, COLLECTIONS.TOPICOS_ALERTAS, TOPICOS_DOC_ID);
     const snap = await getDoc(docRef);
     return snap.exists() ? (snap.data().keywords || []) : [];
   } catch (err) {
     console.warn("Error fetching topicos de alerta from Firestore:", err);
-    return [];
+    return null;
   }
 }
 

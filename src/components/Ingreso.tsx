@@ -32,7 +32,10 @@ export default function Ingreso({ children }: { children: React.ReactNode }) {
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const r = await original(input, init);
       const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-      if (r.status === 401 && /\/api\//.test(url) && !/\/api\/auth\//.test(url)) setEstado("fuera");
+      if (r.status === 401 && /\/api\//.test(url) && !/\/api\/auth\//.test(url)) {
+        setEstado("fuera"); setFirestoreListo(false);
+        import("../services/firebaseService").then((m) => m.desconectarFirebase()).catch(() => undefined);
+      }
       return r;
     };
     original("/api/auth/estado", { credentials: "same-origin" })

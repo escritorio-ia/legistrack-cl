@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { escaparProfundo } from "../utils/escaparHtml";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { 
   Globe, Scale, FileText, BookOpen, Search, ArrowRight, 
@@ -370,6 +371,9 @@ function exportarAWord(
   comparacionDetalle?: Record<string, { resultado: ResultadoComparado; puntos: string[]; disponible: boolean; mensaje?: string }>,
   marcoConceptual?: string
 ) {
+  // Textos de portales extranjeros y de la IA: se escapan antes de armar el documento.
+  const nombreArchivo = query;
+  [query, resultados, parrafoAuto, redaccionIA, comparacionDetalle, marcoConceptual] = escaparProfundo([query, resultados, parrafoAuto, redaccionIA, comparacionDetalle, marcoConceptual] as const) as any;
   const fecha = new Date().toLocaleDateString("es-CL", { day: "2-digit", month: "long", year: "numeric" });
   const rowsHtml = resultados.map((r, idx) => {
     const detalle = comparacionDetalle ? comparacionDetalle[`${r.pais}|${r.titulo}`] : undefined;
@@ -460,7 +464,7 @@ function exportarAWord(
   const blob = new Blob(["\ufeff" + htmlContent], { type: "application/msword;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
-  const safeName = query.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 50);
+  const safeName = nombreArchivo.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 50);
   a.href = url;
   a.download = `minuta-derecho-comparado-${safeName || "informe"}.doc`;
   document.body.appendChild(a);
@@ -515,6 +519,8 @@ function imprimirInformePDF(
   comparacionDetalle?: Record<string, { resultado: ResultadoComparado; puntos: string[]; disponible: boolean; mensaje?: string }>,
   marcoConceptual?: string
 ) {
+  // Textos de portales extranjeros y de la IA: se escapan antes de armar el documento.
+  [query, resultados, parrafoAuto, redaccionIA, comparacionDetalle, marcoConceptual] = escaparProfundo([query, resultados, parrafoAuto, redaccionIA, comparacionDetalle, marcoConceptual] as const) as any;
   const fecha = new Date().toLocaleDateString("es-CL", { day: "2-digit", month: "long", year: "numeric" });
   const rowsHtml = resultados.map((r, idx) => {
     const detalle = comparacionDetalle ? comparacionDetalle[`${r.pais}|${r.titulo}`] : undefined;
@@ -1761,7 +1767,7 @@ export default function LegislacionComparadaView({ setSelectedProyectoId, initia
     }
   };
 
-  const handleGuardarInformeBCN = () => {
+  const handleGuardarInformeBCN = async () => {
     if (!liveQuery) return;
     const aGuardar = seleccionComparar.length > 0 ? seleccionComparar : liveResultados.slice(0, 8);
     const boletinVinculado = detectarBoletinChile(aGuardar) || undefined;
@@ -1779,7 +1785,7 @@ export default function LegislacionComparadaView({ setSelectedProyectoId, initia
       compartidoEquipo: true
     };
     setSavedReports((prev) => [newReport, ...prev]);
-    saveInformeComparadoToFirestore({
+    const guardado = await saveInformeComparadoToFirestore({
       id: newReport.id!,
       query: newReport.query,
       fecha: newReport.fecha,
@@ -1789,8 +1795,12 @@ export default function LegislacionComparadaView({ setSelectedProyectoId, initia
       parrafoAuto: newReport.parrafoAuto,
       boletinVinculado,
       createdAt: new Date().toISOString()
-    }).catch((err) => console.warn("Could not sync informe comparado to Firestore:", err));
+    });
     setActiveTab("guardados");
+    if (!guardado) {
+      setSearchError("El informe quedó solo en este navegador: no se pudo guardar para el equipo.");
+      return;
+    }
     setSuccessMessage(
       boletinVinculado
         ? `Informe oficial tipo BCN generado, guardado y vinculado al Boletín N° ${boletinVinculado}.`

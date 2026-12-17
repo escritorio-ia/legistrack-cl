@@ -5,6 +5,7 @@
 
 import { generarContenidoUniversalIA, safeJsonParse, AIProviderAttempt } from "./aiService";
 import { cache } from "./cacheService";
+import { fetchSeguro } from "./urlSegura";
 import { urlPermitida, validarEnlaces, type EstadoEnlace } from "./cruceBoletinService";
 import { buscarFuentesOficiales, fetchTextoOficial, PAISES_OFICIALES, type EstadoFuenteOficial, type Proveniencia } from "./fuentesOficialesService";
 
@@ -591,15 +592,8 @@ export async function buscarDerechoComparado(q: string): Promise<{
 }
 
 export function extraerPuntosHeuristicos(query: string, resultado: ResultadoComparado, texto?: string | null): string[] {
+  // Solo lo que dice la fuente (descripción y texto). Si no hay nada, la lista queda vacía.
   const puntos: string[] = [];
-  
-  if (resultado.pais === "Chile") {
-    puntos.push(`Normativa nacional aplicable en la República de Chile bajo la jurisdicción de ${resultado.fuente}.`);
-  } else {
-    puntos.push(resultado.origen === "oficial"
-      ? `Norma de ${resultado.pais} obtenida de ${resultado.fuente}.`
-      : `Norma propuesta para ${resultado.pais} (${resultado.fuente}); su texto no pudo recuperarse y no está verificada.`);
-  }
 
   if (resultado.descripcion && resultado.descripcion.length > 20) {
     const lineas = resultado.descripcion.split("\n").map(l => l.trim()).filter(Boolean);
@@ -620,11 +614,6 @@ export function extraerPuntosHeuristicos(query: string, resultado: ResultadoComp
     for (const s of seleccionadas) {
       if (!puntos.includes(s)) puntos.push(s);
     }
-  }
-
-  if (puntos.length < 3) {
-    puntos.push(`Establece directrices jurídicas, ámbito de aplicación y mecanismos de cumplimiento aplicables a ${query}.`);
-    puntos.push(`Fija deberes para los sujetos obligados y competencias para las autoridades fiscalizadoras.`);
   }
 
   return puntos.slice(0, 6);
@@ -649,7 +638,7 @@ async function descargarHtmlDecodificado(url: string, headers: Record<string, st
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), ms);
   try {
-    const res = await fetch(url, { signal: controller.signal, headers, redirect: "follow" });
+    const res = await fetchSeguro(url, { signal: controller.signal, headers });
     if (!res.ok) return null;
     const buf = await res.arrayBuffer();
     if (buf.byteLength === 0) return null;
