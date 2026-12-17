@@ -8360,6 +8360,19 @@ var init_pauta = __esm({
   }
 });
 
+// src/utils/citaciones.ts
+function conSuspension(c) {
+  const nombre = String(c.comisionNombre || "");
+  return MARCA.test(nombre) ? { ...c, comisionNombre: nombre.replace(MARCA, "").trim(), suspendida: true } : c;
+}
+var MARCA, citacionesVigentes;
+var init_citaciones = __esm({
+  "src/utils/citaciones.ts"() {
+    MARCA = /[\s\-–(]*\b(suspendid[ao]|cancelad[ao]|(?:dejada\s+)?sin\s+efecto)\b[\s.)]*$/i;
+    citacionesVigentes = (lista3) => (lista3 || []).map((c) => conSuspension(c)).filter((c) => !c.suspendida);
+  }
+});
+
 // server/services/cacheService.ts
 var noDisponible, TTL_FALLA, MAX_PROLONGAR, CacheService, cache;
 var init_cacheService = __esm({
@@ -9649,7 +9662,7 @@ async function resultadosCamaraHistoricos() {
   for (const doc of docs) {
     if (!/\/resultados_[^/]+$/.test(doc.name || "")) continue;
     try {
-      out.push(...JSON.parse(doc.fields?.payload?.stringValue || "{}").resultados || []);
+      out.push(...(JSON.parse(doc.fields?.payload?.stringValue || "{}").resultados || []).map(conSuspension));
     } catch {
     }
   }
@@ -9672,13 +9685,13 @@ async function documentosCitacionesCamara() {
   });
 }
 async function citacionesCamaraHistoricas() {
-  return cache.wrap("citaciones_camara_historicas_v2", 15 * 60 * 1e3, async () => {
+  return cache.wrap("citaciones_camara_historicas_v3", 15 * 60 * 1e3, async () => {
     const out = [];
     for (const doc of await documentosCitacionesCamara()) {
       if (!/\/semana_[^/]+$/.test(doc.name || "")) continue;
       try {
         const reg = JSON.parse(doc.fields?.payload?.stringValue || "null");
-        for (const c of reg?.datos?.todas || []) out.push({ ...c, _semana: reg.semana });
+        for (const c of reg?.datos?.todas || []) out.push({ ...conSuspension(c), _semana: reg.semana });
       } catch {
       }
     }
@@ -9709,17 +9722,18 @@ async function sesionesCamaraDeComision(slug4, nombre) {
   for (const c of citas) {
     if (c.comisionSlug !== slug4) continue;
     const f = fechaCitacion(c.fecha);
-    if (!f) continue;
+    if (!f || c.suspendida && porFecha.has(f)) continue;
     porFecha.set(f, {
       id: `ses-cd-hist-${f}`,
       fecha: f,
       hora: c.hora,
       lugar: c.lugar,
-      tipo: c.tipo || "Sesi\xF3n de Comisi\xF3n",
+      tipo: c.suspendida ? "Sesi\xF3n suspendida" : c.tipo || "Sesi\xF3n de Comisi\xF3n",
+      ...c.suspendida ? { suspendida: true } : {},
       materia: c.materia || "Materia no informada",
       invitados: /^no informado/i.test(c.invitados || "") ? "" : c.invitados || "",
       tabla: c.tabla,
-      completada: f < hoy2,
+      completada: f < hoy2 && !c.suspendida,
       acuerdosCount: 0,
       fuente: "Citaci\xF3n oficial (camara.cl)"
     });
@@ -9727,7 +9741,7 @@ async function sesionesCamaraDeComision(slug4, nombre) {
   for (const r of resultados) {
     if (r.comisionSlug !== slug4) continue;
     const f = fechaCitacion(r.fecha);
-    if (!f || !r.resultado) continue;
+    if (!f || !r.resultado || r.suspendida) continue;
     const previa = porFecha.get(f);
     const base = previa || {
       id: `ses-cd-hist-${f}`,
@@ -9747,7 +9761,7 @@ async function sesionesCamaraDeComision(slug4, nombre) {
     if (!mismaComision(v.comision, nombre)) continue;
     const previa = porFecha.get(v.fecha);
     const video = { videoUrl: `https://www.youtube.com/watch?v=${v.videoId}`, duracionVideo: v.duracion };
-    if (previa) porFecha.set(v.fecha, { ...previa, ...video, completada: true, fuente: "Citaci\xF3n oficial y video oficial" });
+    if (previa) porFecha.set(v.fecha, { ...previa, ...video, ...previa.suspendida ? { suspendida: false, tipo: "Sesi\xF3n de Comisi\xF3n" } : {}, completada: true, fuente: "Citaci\xF3n oficial y video oficial" });
     else porFecha.set(v.fecha, {
       id: `ses-cd-hist-${v.fecha}`,
       fecha: v.fecha,
@@ -9783,6 +9797,7 @@ async function videosSenadoPorFecha(nombreComision) {
 var MESES3, norm2, FS_PROY, FS_KEY, DIA_CIT;
 var init_sesionesCamaraService = __esm({
   "server/services/sesionesCamaraService.ts"() {
+    init_citaciones();
     init_cacheService();
     init_youtubeService();
     MESES3 = { enero: 0, febrero: 1, marzo: 2, abril: 3, mayo: 4, junio: 5, julio: 6, agosto: 7, septiembre: 8, setiembre: 8, octubre: 9, noviembre: 10, diciembre: 11 };
@@ -11411,7 +11426,8 @@ function aportesCitacionesCamara(citaciones) {
         materia: c.materia || null,
         puntos,
         invitados: c.invitados && !/^no informad/i.test(c.invitados) ? c.invitados : null,
-        url: "https://www.camara.cl/legislacion/comisiones/citaciones.aspx"
+        url: "https://www.camara.cl/legislacion/comisiones/citaciones.aspx",
+        ...c.suspendida ? { suspendida: true } : {}
       }
     });
   }
@@ -11421,7 +11437,7 @@ function aportesResultadosCamara(resultados) {
   const out = [];
   for (const r of resultados || []) {
     const fecha = fechaISO2(r.fecha);
-    if (!fecha || !r.comisionNombre || !r.resultado) continue;
+    if (!fecha || !r.comisionNombre || !r.resultado || r.suspendida) continue;
     const nombre = nombreCamara(r.comisionSlug, r.comisionNombre);
     out.push({
       id: idSesion("C\xE1mara", r.comisionSlug || nombre, fecha, r.hora),
@@ -11763,6 +11779,7 @@ function combinarSesion(id, f) {
   const cit = leer("citacion"), his = leer("historia"), det = leer("detalle"), res = leer("resultado");
   const fuentes = [cit && "citaci\xF3n oficial", his && "registro de sesiones del Senado", det && "detalle oficial de la sesi\xF3n", res && "resultado oficial"].filter(Boolean);
   const hora = cit?.hora || (his?.inicio ? [his.inicio, his.termino].filter(Boolean).join(" a ") : null) || (det?.inicio ? [det.inicio, det.termino].filter(Boolean).join(" a ") : null);
+  const suspendida = !!cit?.suspendida && !res && !det && !his;
   return {
     id,
     camara: f.camara?.stringValue || "",
@@ -11778,8 +11795,8 @@ function combinarSesion(id, f) {
     // El detalle oficial (con aspectos y acuerdos por punto) manda; si no existe, la pauta de la citación o del registro.
     puntos: det?.puntos?.length ? det.puntos : cit?.puntos?.length ? cit.puntos : his?.puntos || [],
     invitados: cit?.invitados || null,
-    resultado: res?.resultado || (his?.fracasada ? "Sesi\xF3n fracasada" : null),
-    fracasada: !!his?.fracasada,
+    resultado: res?.resultado || (his?.fracasada ? "Sesi\xF3n fracasada" : suspendida ? "Sesi\xF3n suspendida" : null),
+    fracasada: !!his?.fracasada || suspendida,
     enlaces: Array.from(new Set([cit?.url, his?.url, det?.url, res?.url].filter(Boolean))),
     actualizado: f.actualizado?.stringValue
   };
@@ -12332,7 +12349,7 @@ function parsearCitacionesCamaraHtml(html) {
     const dayCitaciones = [];
     while ((trMatch = trRegex.exec(artContent)) !== null) {
       totalCount++;
-      const rawComision = trMatch[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+      const { comisionNombre: rawComision = "", suspendida } = conSuspension({ comisionNombre: trMatch[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() });
       const rawHora = trMatch[2].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
       const rawLugar = trMatch[3].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
       const rawContent = trMatch[4];
@@ -12369,7 +12386,8 @@ function parsearCitacionesCamaraHtml(html) {
         tabla: subRows.length > 0 ? subRows.map((sr, i) => `${i + 1}. ${sr.materia.slice(0, 140)}...`) : [materia.slice(0, 140) + "..."],
         boletinesRelacionados: Array.from(new Set(boletines)),
         acuerdosCount: 0,
-        completada: false
+        completada: false,
+        ...suspendida ? { suspendida: true } : {}
       };
       dayCitaciones.push(citObj);
       todas.push(citObj);
@@ -12439,6 +12457,7 @@ async function importarResultadosCamara(html, semana) {
     fecha: c.fecha,
     comisionNombre: c.comisionNombre,
     comisionSlug: c.comisionSlug,
+    ...c.suspendida ? { suspendida: true } : {},
     hora: c.hora,
     lugar: c.lugar,
     materia: c.materia,
@@ -12455,9 +12474,9 @@ async function citacionesImportadasVigentes() {
   const todas = [];
   const porComision = {};
   for (const s of semanas) {
-    porDia.push(...s.datos.porDia);
+    porDia.push(...s.datos.porDia.map((d) => ({ ...d, citaciones: (d.citaciones || []).map(conSuspension) })));
     for (const c of s.datos.todas) {
-      const cit = { ...c, id: `cit-${s.semana}-${c.id}` };
+      const cit = { ...conSuspension(c), id: `cit-${s.semana}-${c.id}` };
       todas.push(cit);
       if (cit.comisionSlug) (porComision[cit.comisionSlug] ||= []).push(cit);
     }
@@ -12722,6 +12741,7 @@ var SENADO_COMISIONES_REALES, DIPUTADOS_COMISIONES_REALES, estadoCitacionesCamar
 var init_camaraService = __esm({
   "server/services/camaraService.ts"() {
     init_comisionesData();
+    init_citaciones();
     init_sala();
     init_cacheService();
     SENADO_COMISIONES_REALES = SENADO_COMISIONES_DETALLE.map((c) => ({
@@ -15112,6 +15132,7 @@ async function construirHistorial(boletin, opciones = {}) {
   for (const s of registro) {
     if (!s.comisionNombre || !s.fecha) continue;
     const c = obtener(s.comisionNombre, s.camara);
+    if (s.fecha > H && s.fracasada) continue;
     if (s.fecha > H) {
       c.programadas.push(s.fecha);
       continue;
@@ -16063,6 +16084,7 @@ function construirResumenSesion(det) {
 
 // server/routes/apiRoutes.ts
 init_comisionesData();
+init_citaciones();
 import { Router, text as expressText } from "express";
 
 // src/utils/searchEngine.ts
@@ -16356,7 +16378,7 @@ function compareSesionesDesc(a, b) {
   return (b.id || "").localeCompare(a.id || "");
 }
 function proximaSesionDe(sesiones) {
-  return sesiones.filter((s) => parseFechaSesion(s.fecha) && !isSessionDatePassed(s.fecha)).sort(compareSesionesDesc).pop();
+  return sesiones.filter((s) => !s.suspendida && parseFechaSesion(s.fecha) && !isSessionDatePassed(s.fecha)).sort(compareSesionesDesc).pop();
 }
 function riquezaSesion(s) {
   let score = 0;
@@ -16390,6 +16412,7 @@ function mergeSesionesDuplicadas(sesiones) {
     }
     const [base, ...resto] = [...items].sort((a, b) => riquezaSesion(b) - riquezaSesion(a));
     const merged = { ...base };
+    if (merged.suspendida && !items.every((s) => s.suspendida)) merged.suspendida = false;
     for (const otra of resto) {
       if (!merged.hora && otra.hora) merged.hora = otra.hora;
       if (!merged.lugar && otra.lugar) merged.lugar = otra.lugar;
@@ -22276,7 +22299,7 @@ async function sesionesPorBoletin() {
     return m ? m[0].trim() : "";
   };
   if (estadoCitacionesCamara.fuente === "vivo") {
-    for (const c of camaraData.todas || []) {
+    for (const c of citacionesVigentes(camaraData.todas)) {
       for (const b of c.boletinesRelacionados || []) {
         agregar(b, {
           sesionId: `camara-${c.fecha}-${c.comisionNombre}`.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
@@ -22850,28 +22873,30 @@ apiRouter.get("/comision/:id", async (req, res) => {
                 fecha: rc.fecha,
                 hora: rc.hora,
                 lugar: rc.lugar,
-                tipo: rc.tipo || "Sesi\xF3n de Comisi\xF3n",
+                tipo: rc.suspendida ? "Sesi\xF3n suspendida" : rc.tipo || "Sesi\xF3n de Comisi\xF3n",
                 materia: rc.materia,
                 invitados: rc.invitados,
                 citacionNumero: rc.citacionNumero,
                 acuerdosCount: 0,
                 completada: false,
+                ...rc.suspendida ? { suspendida: true } : {},
                 tabla: rc.tabla
               })),
               ...fullComision.sesiones.filter((s) => !s.id.startsWith("ses-semana-"))
             ];
-            fullComision.proximaSesion = {
-              id: comLiveCit[0].id || "ses-prox-live",
-              fecha: comLiveCit[0].fecha,
-              hora: comLiveCit[0].hora,
-              lugar: comLiveCit[0].lugar,
-              modalidad: comLiveCit[0].modalidad || "No informada",
-              citacionNumero: comLiveCit[0].citacionNumero,
-              tipo: comLiveCit[0].tipo,
-              materia: comLiveCit[0].materia,
-              invitados: comLiveCit[0].invitados,
+            const enPie = citacionesVigentes(comLiveCit)[0];
+            fullComision.proximaSesion = enPie && {
+              id: enPie.id || "ses-prox-live",
+              fecha: enPie.fecha,
+              hora: enPie.hora,
+              lugar: enPie.lugar,
+              modalidad: enPie.modalidad || "No informada",
+              citacionNumero: enPie.citacionNumero,
+              tipo: enPie.tipo,
+              materia: enPie.materia,
+              invitados: enPie.invitados,
               acuerdosCount: 0,
-              tabla: comLiveCit[0].tabla || [comLiveCit[0].materia]
+              tabla: enPie.tabla || [enPie.materia]
             };
           }
         }
@@ -22889,7 +22914,7 @@ apiRouter.get("/comision/:id", async (req, res) => {
       }
     }
     fullComision.sesiones = mergeSesionesDuplicadas(
-      fullComision.sesiones.map((s) => isSessionDatePassed(s.fecha) ? { ...s, completada: true } : s)
+      fullComision.sesiones.map((s) => isSessionDatePassed(s.fecha) && !s.suspendida ? { ...s, completada: true } : s)
     ).sort(compareSesionesDesc);
     const futura = proximaSesionDe(fullComision.sesiones);
     if (futura) fullComision.proximaSesion = { ...futura };
@@ -23004,7 +23029,7 @@ apiRouter.get("/pizarra", exigirTokenPizarra, async (req, res) => {
       }
       porComision.set(comision, set);
     };
-    for (const c of camara.todas || []) registrar(c.comisionNombre, c.boletinesRelacionados);
+    for (const c of citacionesVigentes(camara.todas)) registrar(c.comisionNombre, c.boletinesRelacionados);
     for (const c of senado.citaciones || senado.todas || []) registrar(c.comision, c.boletines);
   } catch {
     agendaDisponible = false;
@@ -23085,7 +23110,7 @@ apiRouter.post("/alertas/evaluar-topicos", async (req, res) => {
       fetchSenadoCitacionesLive(false).catch(() => ({ citaciones: [] }))
     ]);
     const candidatos = [
-      ...(camaraData.todas || []).map((c) => ({
+      ...citacionesVigentes(camaraData.todas).map((c) => ({
         chamber: "C\xE1mara de Diputados",
         comision: c.comisionNombre || "Comisi\xF3n",
         fecha: c.fecha || "",
