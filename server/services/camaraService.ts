@@ -2,6 +2,7 @@ import {
   DIPUTADOS_COMISIONES_DETALLE, 
   SENADO_COMISIONES_DETALLE
 } from "../../src/data/comisionesData";
+import { resultadoVotacionProyecto } from "../../src/utils/sala";
 import { cache } from "./cacheService";
 
 export interface ComisionReal {
@@ -727,7 +728,7 @@ export async function fetchCamaraProyectoOficial(boletinRaw: string): Promise<Pr
         abstencion: parseInt(xmlTag(b, "TotalAbstencion")) || 0,
         dispensado: parseInt(xmlTag(b, "TotalDispensado")) || 0,
         quorum: xmlTag(b, "Quorum"),
-        resultado: xmlTag(b, "Resultado") || "Resultado no informado",
+        resultado: resultadoVotacionProyecto(xmlTag(b, "Resultado"), parseInt(xmlTag(b, "TotalSi")) || 0, parseInt(xmlTag(b, "TotalNo")) || 0),
         tipo: xmlTag(b, "TipoVotacionProyectoLey") || xmlTag(b, "Tipo"),
         tramite: [xmlTag(b, "TramiteConstitucional"), xmlTag(b, "TramiteReglamentario")].filter(Boolean).join(" · ")
       })).filter(v => v.id);

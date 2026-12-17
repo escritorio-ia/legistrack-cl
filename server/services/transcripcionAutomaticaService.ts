@@ -336,6 +336,8 @@ export async function fijarControl(cambios: Partial<ControlAuto>) {
   await escribirDoc(`${COLA}/_control`, cambios as any);
 }
 const SIN_TRABAJO = new Set(["nada", "tope", "inactiva", "sin_youtube", "ocupado", "sin_credito", "cuota", "error_busqueda"]);
+/** ¿Conviene pedir otro paso enseguida? No si no hay trabajo o si falta saldo, cuota o la búsqueda falló. */
+export const quedaTrabajo = (r: { ok: boolean; accion: string }): boolean => r.ok && !SIN_TRABAJO.has(r.accion);
 /** Pide el siguiente paso a la propia app (no espera el trabajo: responde al instante y sigue por detrás). */
 export async function siguientePaso(base: string): Promise<void> {
   const secreto = String(process.env.CRON_SECRET || "").trim();

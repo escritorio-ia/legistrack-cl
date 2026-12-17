@@ -12,6 +12,7 @@ import { registroDeSesion, type SesionRegistradaUI } from "../utils/metricasBole
 import ResumenSesionCamara from "../components/ResumenSesionCamara";
 import ResumenSesionOficial from "../components/ResumenSesionOficial";
 import { getAnalisisVideoFromFirestore } from "../services/firebaseService";
+import { boletinesEnTexto, citaElBoletin, primerBoletin } from "../utils/boletines";
 import { useState, useEffect, useRef } from "react";
 import { motion } from "motion/react";
 import { 
@@ -251,6 +252,12 @@ export default function ComisionDetailView({
   const [showAllSessionsSubpage, setShowAllSessionsSubpage] = useState(false);
   const [selectedSesionForSubpage, setSelectedSesionForSubpage] = useState<SesionItem | null>(null);
   const [subpageSummaryText, setSubpageSummaryText] = useState("");
+  // Sesión para la que la IA está redactando, y sesión abierta ahora en cada panel (para no mezclar textos).
+  const [sintesisPara, setSintesisPara] = useState<string | null>(null);
+  const sesionSubpaginaRef = useRef<string | null>(null);
+  sesionSubpaginaRef.current = selectedSesionForSubpage?.id ?? null;
+  const sesionResumenRef = useRef<string | null>(null);
+  sesionResumenRef.current = selectedSesionForSummary?.id ?? null;
   const [subpageIsRecording, setSubpageIsRecording] = useState(false);
   const [linkedBoletinId, setLinkedBoletinId] = useState("");
   const [customLinkedBoletinId, setCustomLinkedBoletinId] = useState("");
@@ -763,21 +770,14 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
   };
 
   const extractBoletinId = (text: string) => {
-    const match = text.match(/\d+[\.\d]*-\d+/);
-    return match ? match[0] : "";
+    return primerBoletin(text);
   };
 
   /** Igual que extractBoletinId pero devuelve TODOS los boletines mencionados
    * (una sesión puede tratar varios proyectos en su tabla), para indexar la
    * sesión contra cada uno en el historial de tramitación. */
   const extractAllBoletines = (texts: (string | undefined)[]): string[] => {
-    const found = new Set<string>();
-    for (const text of texts) {
-      if (!text) continue;
-      const matches = text.match(/\d{1,5}\.?\d{0,3}-\d{1,2}\b/g) || [];
-      matches.forEach(m => found.add(m));
-    }
-    return Array.from(found);
+    return Array.from(new Set(texts.flatMap((t) => boletinesEnTexto(t || ""))));
   };
 
   /** Vincula automáticamente una sesión (con su video/duración real) a cada
@@ -912,11 +912,9 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
   };
 
   const suggestSubpageAISummary = (ses: SesionItem) => {
-    const previo = subpageSummaryText.trim();
-    setSubpageSummaryText("Generando propuesta de síntesis legislativa por IA...");
-    const restaurar = (aviso: string) => { setSubpageSummaryText(previo); showToast(aviso); };
-    const extracted = ses.materia?.match(/\b\d{1,2}\.?\d{3}-\d{1,2}\b/)?.[0];
-    const targetBoletin = showCustomBoletinInput ? customLinkedBoletinId : (linkedBoletinId || extracted || "");
+    if (sintesisPara) return;
+    setSintesisPara(ses.id);
+    const targetBoletin = showCustomBoletinInput ? customLinkedBoletinId : (linkedBoletinId || primerBoletin(ses.materia));
 
     fetch("/api/comisiones/sesion/generar-informe", {
       method: "POST",
@@ -939,13 +937,15 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
       .then(async res => {
         const data = await res.json();
         const propuesta = res.ok ? sintesisDeInforme(data, 4) : null;
-        if (propuesta) setSubpageSummaryText(previo ? `${previo}\n\n${propuesta}` : propuesta);
-        else restaurar("La IA no pudo redactar una síntesis. Su texto no se modificó.");
+        if (sesionSubpaginaRef.current !== ses.id) return; // ya se abrió otra sesión: no se mezcla
+        if (propuesta) setSubpageSummaryText((t) => (t.trim() ? `${t.trim()}\n\n${propuesta}` : propuesta));
+        else showToast("La IA no pudo redactar una síntesis. Su texto no se modificó.");
       })
       .catch(err => {
         console.error("Error generating AI summary", err);
-        restaurar("No se pudo conectar con el servidor. Su texto no se modificó.");
-      });
+        showToast("No se pudo conectar con el servidor. Su texto no se modificó.");
+      })
+      .finally(() => setSintesisPara(null));
   };
 
   useEffect(() => {
@@ -968,12 +968,10 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
     if (extracted) {
       setLinkedBoletinId(extracted);
       setShowCustomBoletinInput(false);
-    } else if (comision?.proyectos && comision.proyectos.length > 0) {
-      setLinkedBoletinId(comision.proyectos[0].id);
-      setShowCustomBoletinInput(false);
     } else {
+      // La materia no cita un boletín: no se supone ningún proyecto de la comisión.
       setLinkedBoletinId("");
-      setShowCustomBoletinInput(true);
+      setShowCustomBoletinInput(!comision?.proyectos?.length);
     }
   };
 
@@ -1065,11 +1063,11 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
   };
 
   const suggestAISummary = () => {
-    if (!selectedSesionForSummary) return;
-    setSummaryText("Generando propuesta de síntesis legislativa por IA...");
-    const extracted = selectedSesionForSummary.materia?.match(/\b\d{1,2}\.?\d{3}-\d{1,2}\b/)?.[0];
+    if (!selectedSesionForSummary || sintesisPara) return;
+    const idSesion = selectedSesionForSummary.id;
+    setSintesisPara(idSesion);
     // Solo el boletín que aparece en la materia; no se asume otro proyecto de la comisión.
-    const targetBoletin = extracted || "";
+    const targetBoletin = primerBoletin(selectedSesionForSummary.materia);
 
     fetch("/api/comisiones/sesion/generar-informe", {
       method: "POST",
@@ -1090,23 +1088,13 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
       })
     })
       .then(async res => {
-        const data = await res.json();
-        const docText = data.documento || data.text || "";
-        if (docText) {
-          const summaryProposal = docText
-            .replace(/[#*`]/g, "")
-            .split(/[.\n]/)
-            .filter((s: string) => s.trim().length > 15)
-            .slice(0, 3)
-            .join(". ") + ".";
-          setSummaryText(summaryProposal);
-        } else {
-          setSummaryText(`En la sesión de la comisión "${comision?.nombre || "Legislativa"}" de fecha ${selectedSesionForSummary.fecha}, se debatió e informó sobre la materia: "${selectedSesionForSummary.materia}". Se registraron un total de ${selectedSesionForSummary.acuerdosCount} acuerdos relevantes con la presencia de expositores e invitados: ${selectedSesionForSummary.invitados || "no indicados"}.`);
-        }
+        const propuesta = res.ok ? sintesisDeInforme(await res.json()) : null;
+        if (sesionResumenRef.current !== idSesion) return; // ya se abrió otra sesión: no se mezcla
+        if (propuesta) setSummaryText((t) => (t.trim() ? `${t.trim()}\n\n${propuesta}` : propuesta));
+        else showToast("La IA no pudo redactar una síntesis. Su texto no se modificó.");
       })
-      .catch(() => {
-        setSummaryText(`En la sesión de la comisión "${comision?.nombre || "Legislativa"}" de fecha ${selectedSesionForSummary.fecha}, se debatió e informó sobre la materia: "${selectedSesionForSummary.materia}". Se registraron un total de ${selectedSesionForSummary.acuerdosCount} acuerdos relevantes con la presencia de expositores e invitados: ${selectedSesionForSummary.invitados || "no indicados"}.`);
-      });
+      .catch(() => showToast("No se pudo conectar con el servidor. Su texto no se modificó."))
+      .finally(() => setSintesisPara(null));
   };
 
   const [activeTab, setActiveTab] = useState<"resumen" | "proyectos" | "sesiones" | "transcripciones" | "integrantes" | "audiencias">("resumen");
@@ -1182,10 +1170,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
     
     // 1. Automatically detect bulletin from ses.materia or comision
     let finalBoletinId = "";
-    const match = ses.materia.match(/\b\d{1,2}\.?\d{3}-\d{1,2}\b/);
-    if (match) {
-      finalBoletinId = match[0];
-    }
+    finalBoletinId = primerBoletin(ses.materia);
     // Si la materia no menciona un boletín, la sesión no se vincula a ningún proyecto
     // (antes se asumía el primer proyecto de la comisión o uno fijo, lo que era falso).
 
@@ -1901,10 +1886,11 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
 
                         <button
                           onClick={() => suggestSubpageAISummary(ses)}
-                          className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 transition-all cursor-pointer"
+                          disabled={!!sintesisPara}
+                          className="disabled:opacity-60 bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 transition-all cursor-pointer"
                         >
                           <Sparkles className="w-3.5 h-3.5 text-blue-500" />
-                          <span>Sugerir por IA</span>
+                          <span>{sintesisPara ? "Redactando…" : "Sugerir por IA"}</span>
                         </button>
                       </div>
                     </div>
@@ -2270,7 +2256,7 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
               {/* Proyectos en tabla y últimas sesiones: una línea por elemento */}
               {(() => {
                 const textoTabla = (() => { const ps = comision.proximaSesion; return ps ? `${ps.materia || ""} ${(Array.isArray(ps.tabla) ? ps.tabla : []).join(" ")}`.replace(/\./g, "") : ""; })();
-                const enTabla = (p: any) => !!textoTabla && textoTabla.includes(String(p.id).replace(/\./g, "").split("-")[0]);
+                const enTabla = (p: any) => citaElBoletin(textoTabla, String(p.id));
                 const lista = (comision.proyectos || []).slice().sort((x: any, y: any) => Number(enTabla(y)) - Number(enTabla(x)) || String(y.ultimaSesion || "").localeCompare(String(x.ultimaSesion || ""))).slice(0, 6);
                 const sesiones = (comision.sesiones || []).filter(isSesionRealizada).slice(0, 6);
                 const fechaCorta = (f?: string) => f ? String(f).split("-").reverse().join("-") : "";
@@ -3657,11 +3643,12 @@ ${ses.tabla.map((t, i) => `${i + 1}. ${t}`).join("\n")}
 
                     <button
                       onClick={suggestAISummary}
+                      disabled={!!sintesisPara}
                       title="Sugerir un resumen pre-redactado usando la información de la sesión"
                       className="bg-blue-50 text-blue-700 hover:bg-blue-100 border border-blue-200 text-xs font-bold px-3 py-1.5 rounded-lg flex items-center gap-1 transition-all"
                     >
                       <Sparkles className="w-3.5 h-3.5 text-blue-500" />
-                      <span>Sugerir por IA</span>
+                      <span>{sintesisPara ? "Redactando…" : "Sugerir por IA"}</span>
                     </button>
                   </div>
                 </div>

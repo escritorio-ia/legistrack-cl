@@ -66,6 +66,13 @@ const PASO_TERCER = /tercer\s+tr[aá]mite|3\s*[º°o]?\s*(er)?\s*tr[aá]mite/;
 const PASO_SEGUNDO = /segundo\s+tr[aá]mite|2\s*[º°o]?\s*(do)?\s*tr[aá]mite/;
 const PASO_PRIMER = /primer\s+tr[aá]mite|1\s*[º°o]?\s*(er)?\s*tr[aá]mite/;
 
+/** Etapa oficial sin la barra que queda cuando la ficha no informa la segunda parte ("Tramitación terminada / "). */
+export const limpiarEtapa = (etapa: string): string => String(etapa || "").replace(/\s*\/\s*$/, "").trim();
+
+/** ¿La ficha oficial da por terminada la tramitación? */
+export const tramitacionTerminada = (p: { etapa?: string; estado?: string }): boolean =>
+  /tramitaci[oó]n\s+terminada/i.test(`${p.etapa || ""} ${p.estado || ""}`) || p.estado === "Publicado como Ley";
+
 export function etapaActual(p: { etapa?: string; subetapa?: string; estado?: string; timeline?: HitoTramite[] }): EtapaPipeline {
   const texto = `${p.etapa || ""} ${p.subetapa || ""} ${p.estado || ""}`.toLowerCase();
   const terminada = TERMINADA.test(texto) || PUBLICADA.test(texto);

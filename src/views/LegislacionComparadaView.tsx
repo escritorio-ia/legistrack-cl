@@ -1168,6 +1168,7 @@ export default function LegislacionComparadaView({ setSelectedProyectoId, initia
   // Segundos transcurridos de la búsqueda en curso (la primera del día puede tardar: varias fuentes se descargan completas).
   const [segundosBusqueda, setSegundosBusqueda] = useState(0);
   const [redactingIdx, setRedactingIdx] = useState<number | null>(null);
+  const [redaccionError, setRedaccionError] = useState<string | null>(null);
 
   // Analysis & inspection
   const [leySeleccionada, setLeySeleccionada] = useState<LeySeleccionada | null>(null);
@@ -1812,7 +1813,7 @@ export default function LegislacionComparadaView({ setSelectedProyectoId, initia
   const handleRedactarIA = async (idx: number) => {
     const rep = savedReports[idx];
     if (!rep || rep.resultados.length === 0) return;
-    setRedactingIdx(idx);
+    setRedactingIdx(idx); setRedaccionError(null);
     try {
       const res = await fetch("/api/derecho-comparado/redactar", {
         signal: AbortSignal.timeout(100000),
@@ -1824,7 +1825,7 @@ export default function LegislacionComparadaView({ setSelectedProyectoId, initia
       const data: { texto: string; marcoConceptual?: string } = await res.json();
       setSavedReports((prev) => prev.map((r, i) => (i === idx ? { ...r, redaccionIA: data.texto, marcoConceptual: data.marcoConceptual } : r)));
     } catch (err) {
-      setSearchError("No fue posible generar la redacción con IA en este momento.");
+      setRedaccionError("No fue posible generar la redacción con IA en este momento.");
     } finally {
       setRedactingIdx(null);
     }
@@ -2899,6 +2900,7 @@ export default function LegislacionComparadaView({ setSelectedProyectoId, initia
       {/* TAB 5: INFORMES GUARDADOS */}
       {activeTab === "guardados" && (
         <div className="flex flex-col gap-5 animate-fade-in">
+          {redaccionError && <p role="alert" className="text-xs font-semibold text-red-700 bg-red-50 border border-red-200 rounded-xl px-4 py-3">{redaccionError}</p>}
           <div className="flex items-center justify-between border-b border-slate-200 pb-3">
             <h3 className="text-sm font-extrabold text-slate-900 uppercase tracking-wider font-mono flex items-center gap-2">
               <Bookmark className="w-4 h-4 text-blue-700" /> Informes y Minutas Guardadas ({savedReports.length})

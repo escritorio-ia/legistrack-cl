@@ -58,7 +58,7 @@ export default function AlertasView({ followedProys = [], toggleFollowProy }: Al
     getTopicosAlertasFromFirestore().then((kws) => {
       // Lectura fallida: no se muestra ni se guarda nada encima de la lista del equipo.
       if (kws === null) { setUltimaEvaluacion("No se pudo leer la lista de tópicos del equipo. Recargue la página antes de modificarla."); return; }
-      setKeywords(kws.length > 0 ? kws : ["teletrabajo", "sala cuna", "inteligencia artificial", "impuesto", "seguridad ciudadana", "código de aguas", "subdivisiones rurales"]);
+      setKeywords(kws);
       setTopicosLoaded(true);
     });
     getAlertasTopicoFromFirestore().then((persistidas) => {

@@ -156,27 +156,41 @@ chrome.runtime.onStartup.addListener(() => { asegurarAlarma("recordatorio-camara
 // días que aún no se han enviado. Las ya enviadas se recuerdan para no repetir.
 function fechaDMY(f) { const m = String(f || "").match(/(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? new Date(+m[3], +m[2] - 1, +m[1]) : null; }
 
+/**
+ * Anota qué detalles ya están en la app. Se marcan uno a uno según lo que el servidor confirma, para que uno que falla
+ * no obligue a repetir el lote entero. Una sesión sin detalle publicado se vuelve a pedir después de 3 días.
+ */
+const ESPERA_SIN_DETALLE = 3 * 86400000;
+const tieneDetalle = (raw) => !!(Array.isArray(raw?.data) ? raw.data[0] : raw);
+const detallePendiente = (enviados, vacios, id) => !enviados[id] && !(vacios[id] && Date.now() - vacios[id] < ESPERA_SIN_DETALLE);
+async function anotarVacio(vacios, id) { vacios[id] = Date.now(); await chrome.storage.local.set({ detallesSenadoVacios: vacios }); }
+async function enviarLoteDetalles(lote, enviados) {
+  const res = await enviar("/api/senado/sesiones/detalle/importar", { detalles: lote });
+  // Un servidor anterior no dice cuáles guardó: ahí solo se marcan si están todos.
+  const ids = Array.isArray(res.guardadas) ? res.guardadas : res.detalles === lote.length ? lote.map((x) => x.idSesion) : [];
+  for (const id of ids) enviados[id] = Date.now();
+  await chrome.storage.local.set({ detallesSenadoV2: enviados });
+  return res.detalles || 0;
+}
+
 async function enviarDetallesRecientes(idComision, filas) {
   const limite = Date.now() - 60 * 86400000;
-  const { detallesSenadoV2: detallesSenado = {} } = await chrome.storage.local.get("detallesSenadoV2");
-  const pendientes = filas.filter(f => { const d = fechaDMY(f.FECHA); return d && d.getTime() >= limite && d.getTime() <= Date.now() && !detallesSenado[f.ID_SESION]; }).slice(0, 15);
+  const { detallesSenadoV2: detallesSenado = {}, detallesSenadoVacios: vacios = {} } = await chrome.storage.local.get(["detallesSenadoV2", "detallesSenadoVacios"]);
+  const pendientes = filas.filter(f => { const d = fechaDMY(f.FECHA); return d && d.getTime() >= limite && d.getTime() <= Date.now() && detallePendiente(detallesSenado, vacios, f.ID_SESION); }).slice(0, 15);
   const lote = [];
   for (const f of pendientes) {
     try {
       const r = await fetch(`https://web-back.senado.cl/api/commission_session?id_sesion=${f.ID_SESION}`, { headers: { Accept: "application/json" } });
-      if (r.ok) lote.push({ idComision, idSesion: String(f.ID_SESION), raw: await r.json() });
+      if (r.ok) {
+        const raw = await r.json();
+        if (tieneDetalle(raw)) lote.push({ idComision, idSesion: String(f.ID_SESION), raw });
+        else await anotarVacio(vacios, f.ID_SESION);
+      }
     } catch { /* se reintenta en la próxima sincronización */ }
     await new Promise(r => setTimeout(r, 300));
   }
   if (lote.length === 0) return 0;
-  try {
-    const res = await enviar("/api/senado/sesiones/detalle/importar", { detalles: lote });
-    // Solo se dan por enviados si la app confirma que guardó todos; si faltó alguno, el lote se repite.
-    if (res.detalles !== lote.length) return res.detalles || 0;
-    for (const x of lote) detallesSenado[x.idSesion] = Date.now();
-    await chrome.storage.local.set({ detallesSenadoV2: detallesSenado });
-    return res.detalles;
-  } catch { return 0; }
+  try { return await enviarLoteDetalles(lote, detallesSenado); } catch { return 0; }
 }
 
 async function sincronizarSesionesSenado() {
@@ -517,7 +531,7 @@ async function rescatarSenado(meses) {
   const limite = new Date(); limite.setMonth(limite.getMonth() - meses); limite.setDate(1);
   const estado = { activo: true, meses, total: (ids || []).length, hechas: 0, sesiones: 0, detalles: 0, errores: 0, inicio: new Date().toISOString() };
   await chrome.storage.local.set({ rescateSenado: estado });
-  const { detallesSenadoV2: detallesSenado = {} } = await chrome.storage.local.get("detallesSenadoV2");
+  const { detallesSenadoV2: detallesSenado = {}, detallesSenadoVacios: vacios = {} } = await chrome.storage.local.get(["detallesSenadoV2", "detallesSenadoVacios"]);
   const { senadoComisionesHechasV2: senadoComisionesHechas = {} } = await chrome.storage.local.get("senadoComisionesHechasV2");
   for (const id of ids || []) {
     if (!(await chrome.storage.local.get("rescateSenado")).rescateSenado?.activo) break;
@@ -541,25 +555,26 @@ async function rescatarSenado(meses) {
         const res = await enviar("/api/senado/sesiones/importar", { idComision: String(id), sesiones: filas });
         estado.sesiones += res.sesiones || 0;
         // Detalle (puntos, aspectos, acuerdos, presentaciones) de las sesiones realizadas del período, de a 10 por envío.
-        const pendientes = filas.filter((f) => { const d = fechaDMY(f.FECHA); return d && d >= limite && d.getTime() <= Date.now() && f.FRACASADA !== "Si" && !detallesSenado[f.ID_SESION]; });
+        const pendientes = filas.filter((f) => { const d = fechaDMY(f.FECHA); return d && d >= limite && d.getTime() <= Date.now() && f.FRACASADA !== "Si" && detallePendiente(detallesSenado, vacios, f.ID_SESION); });
         for (let i = 0; i < pendientes.length; i += 10) {
           const lote = [];
           for (const f of pendientes.slice(i, i + 10)) {
             try {
               const r = await fetch(`https://web-back.senado.cl/api/commission_session?id_sesion=${f.ID_SESION}`, { headers: { Accept: "application/json" } });
-              if (r.ok) lote.push({ idComision: String(id), idSesion: String(f.ID_SESION), raw: await r.json() });
-              else estado.errores++;
+              if (!r.ok) estado.errores++;
+              else {
+                const raw = await r.json();
+                if (tieneDetalle(raw)) lote.push({ idComision: String(id), idSesion: String(f.ID_SESION), raw });
+                else await anotarVacio(vacios, f.ID_SESION);
+              }
             } catch { estado.errores++; /* se reintenta en otro rescate */ }
             await new Promise((ok) => setTimeout(ok, 400)); // sin apuro: no cargar el servidor del Senado
           }
           if (!lote.length) continue;
           try {
-            const res2 = await enviar("/api/senado/sesiones/detalle/importar", { detalles: lote });
-            if (res2.detalles === lote.length) {
-              for (const x of lote) detallesSenado[x.idSesion] = Date.now();
-              await chrome.storage.local.set({ detallesSenadoV2: detallesSenado });
-            } else estado.errores++; // faltó alguno: el lote se repite en otro rescate
-            estado.detalles += res2.detalles || 0;
+            const n = await enviarLoteDetalles(lote, detallesSenado);
+            if (n !== lote.length) estado.errores++; // los que faltaron se reintentan en otro rescate
+            estado.detalles += n;
           } catch { estado.errores++; }
         }
       }

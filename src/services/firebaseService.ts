@@ -765,12 +765,15 @@ export async function saveTopicosAlertasToFirestore(keywords: string[]): Promise
 }
 
 /** null si no se pudo leer (distinto de una lista vacía, para no guardar encima). */
+/** Tópicos de partida: solo se usan mientras el equipo no haya guardado su propia lista. */
+const TOPICOS_INICIALES = ["teletrabajo", "sala cuna", "inteligencia artificial", "impuesto", "seguridad ciudadana", "código de aguas", "subdivisiones rurales"];
+/** Lista del equipo (puede estar vacía si la vaciaron); null si no se pudo leer. */
 export async function getTopicosAlertasFromFirestore(): Promise<string[] | null> {
   if (!db) return null;
   try {
     const docRef = doc(db, COLLECTIONS.TOPICOS_ALERTAS, TOPICOS_DOC_ID);
     const snap = await getDoc(docRef);
-    return snap.exists() ? (snap.data().keywords || []) : [];
+    return snap.exists() ? (snap.data().keywords || []) : TOPICOS_INICIALES;
   } catch (err) {
     console.warn("Error fetching topicos de alerta from Firestore:", err);
     return null;

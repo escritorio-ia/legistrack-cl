@@ -11,7 +11,7 @@
  * Credenciales: solo desde variables de entorno (VITE_FIREBASE_PROJECT_ID y VITE_FIREBASE_API_KEY).
  */
 import { DIPUTADOS_COMISIONES_DETALLE, SENADO_COMISIONES_DETALLE } from "../../src/data/comisionesData";
-import { boletinesEnTexto, normalizarBoletin, tiempoDeSesion } from "../../src/utils/boletines";
+import { asuntosSEnTexto, boletinesEnTexto, normalizarBoletin, tiempoDeSesion } from "../../src/utils/boletines";
 import { puntosDeMateria, type PuntoPauta } from "../../src/utils/pauta";
 export { puntosDeMateria };
 export type { PuntoPauta };
@@ -163,7 +163,7 @@ export function aporteDetalleSenado(idComision: string, h: any, det: any): Aport
   const fecha = fechaISO(det.fecha || h.fecha);
   if (!fecha) return null;
   const puntos = (det.puntos || []).map((p: any, i: number) => ({
-    numero: Number(p.numero) || i + 1, texto: String(p.tema || "").trim(), boletines: Array.from(new Set([normalizarBoletin(p.boletin || ""), ...boletinesEnTexto(p.tema || "")].filter(Boolean))),
+    numero: Number(p.numero) || i + 1, texto: String(p.tema || "").trim(), boletines: Array.from(new Set([normalizarBoletin(p.boletin || ""), ...boletinesEnTexto(p.tema || "")].filter((b) => b && !asuntosSEnTexto(p.tema || "").includes(b)))),
     aspectos: p.aspectos || null, acuerdos: p.acuerdos && !/^pendiente\.?$/i.test(String(p.acuerdos).trim()) ? p.acuerdos : null,
     invitados: p.invitados || null, asistentes: p.asistentes || null,
   }));
@@ -198,7 +198,7 @@ export function unirSesionesLeidas(lista: SesionRegistrada[]): SesionRegistrada[
   for (const x of lista) if (x.fuentes.includes("citación oficial")) conCitacion.set(clave(x), [...(conCitacion.get(clave(x)) || []), x]);
   const out: SesionRegistrada[] = [];
   for (const x of lista) {
-    const soloResultado = x.resultado && !x.fuentes.includes("citación oficial") && x.fuentes.length === 1;
+    const soloResultado = x.resultado && x.fuentes.length === 1 && x.fuentes[0] === "resultado oficial";
     const destino = soloResultado ? conCitacion.get(clave(x)) : undefined;
     if (destino && destino.length === 1) {
       const d = destino[0];
@@ -492,11 +492,9 @@ export function elegirSesion<T extends Pick<SesionRegistrada, "camara" | "comisi
   const deCamara = sesiones.filter((s) => !p.camara || s.camara === p.camara);
   const exactas = deCamara.filter((s) => nombreComisionNorm(s.comisionNombre) === objetivo);
   let c = exactas.length ? exactas : deCamara.filter((s) => { const n = nombreComisionNorm(s.comisionNombre); return n && (n.includes(objetivo) || objetivo.includes(n)); });
-  const hh = String(p.hora || "").match(/(\d{1,2}):(\d{2})/);
-  if (hh && c.length > 1) {
-    const h = `${hh[1].padStart(2, "0")}:${hh[2]}`;
-    c = c.filter((s) => String(s.hora || "").includes(h));
-  }
+  const inicio = (t: unknown) => { const m = String(t || "").match(/(\d{1,2}):(\d{2})/); return m ? `${m[1].padStart(2, "0")}:${m[2]}` : ""; };
+  const h = inicio(p.hora);
+  if (h && c.length > 1) c = c.filter((s) => inicio(s.hora) === h);
   return c.length === 1 ? c[0] : null;
 }
 

@@ -203,6 +203,7 @@ export default function YouTubeTranscriptModal({
   const [informe, setInforme] = useState<InformeSesion | null>(null);
   const [estadoI, setEstadoI] = useState<"sin" | "generando" | "listo" | "error">("sin");
   const [mensajeI, setMensajeI] = useState("");
+  const [avisoGuardado, setAvisoGuardado] = useState("");
   // Avance del informe: Gemini no informa progreso, así que se estima por el tiempo transcurrido frente al
   // tiempo esperado según el largo de la transcripción. Nunca pasa de 95 % hasta que llega la respuesta.
   const [avanceI, setAvanceI] = useState<{ inicio: number; esperado: number } | null>(null);
@@ -327,7 +328,7 @@ export default function YouTubeTranscriptModal({
     const segs = partes.filter(p => p.disponible).flatMap(p => p.segmentos || []);
     if (segs.length === 0) { setEstadoI("error"); setMensajeI("No hay transcripción con texto para redactar el informe."); return; }
     setEstadoI("generando");
-    setMensajeI("Redactando el informe a partir de la transcripción…");
+    setMensajeI("Redactando el informe a partir de la transcripción…"); setAvisoGuardado("");
     const caracteres = segs.reduce((n, g) => n + String(g.texto || "").length, 0);
     setAvanceI({ inicio: Date.now(), esperado: Math.min(200, Math.max(35, 25 + caracteres / 2500)) * 1000 });
     try {
@@ -338,7 +339,7 @@ export default function YouTubeTranscriptModal({
       if (cancelado.current) return;
       if (!r?.disponible) { setEstadoI("error"); setMensajeI(r?.motivo || "No se pudo generar el informe."); return; }
       setInforme(normalizarInforme(r.informe)); setEstadoI("listo"); setMensajeI("");
-      if (!(await saveInformeSesion(id, { informe: r.informe, ...metaGuardado() }))) setMensajeT("El informe está en pantalla, pero no se pudo guardar.");
+      if (!(await saveInformeSesion(id, { informe: r.informe, ...metaGuardado() }))) setAvisoGuardado("El informe está en pantalla, pero no se pudo guardar. Cópielo antes de cerrar esta ventana.");
     } catch {
       if (!cancelado.current) { setEstadoI("error"); setMensajeI("No se pudo conectar con el servidor."); }
     } finally {
@@ -514,6 +515,10 @@ export default function YouTubeTranscriptModal({
                 )}
               </div>
             </div>
+
+            {vista !== "cedula" && avisoGuardado && (
+              <p role="alert" className="mx-4 mt-4 text-xs text-amber-300 flex items-center gap-1.5"><AlertTriangle className="w-3.5 h-3.5 shrink-0" /> {avisoGuardado}</p>
+            )}
 
             {/* Estado del proceso: un solo botón para transcribir y redactar el informe */}
             {vista !== "cedula" && (estadoT !== "cargando") && (!informe || ocupado) && (

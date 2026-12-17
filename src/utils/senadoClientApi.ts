@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { datosVotacionSenado } from "./votacionSenado";
+import { limpiarEtapa } from "./tramitacion";
 import { limpiarNombreComision } from "./comisionesNombre";
 import { Proyecto, ActivityItem, VotacionItem } from "../types";
 import { formatBulletinNumber, MATERIA_COMISION_MAP } from "./proyectosResolver";
@@ -67,8 +69,8 @@ export function parseSenateXmlToProyecto(xml: string, originalQuery: string): Pr
     else if (uLower.includes("suma")) urgencia = "Suma";
     else if (uLower.includes("simple")) urgencia = "Simple";
 
-    const etapa = extractTag(descBlock, "etapa") || "No informada";
-    const subetapa = extractTag(descBlock, "subetapa") || "";
+    const etapa = limpiarEtapa(extractTag(descBlock, "etapa")) || "No informada";
+    const subetapa = limpiarEtapa(extractTag(descBlock, "subetapa"));
     const estado = extractTag(descBlock, "estado") || "No informado";
     const digits = cleanDigits(boletin);
     const linkMocion = extractTag(descBlock, "link_mensaje_mocion") || `https://tramitacion.senado.cl/wspublico/tramitacion.php?boletin=${digits}`;
@@ -144,13 +146,12 @@ export function parseSenateXmlToProyecto(xml: string, originalQuery: string): Pr
     const votacionesBlock = extractTag(xml, "votaciones");
     if (votacionesBlock) {
       extractAll(votacionesBlock, "votacion").forEach((v, idx) => {
-        const fecha = extractTag(v, "FECHA");
-        const materiaVot = extractTag(v, "MATERIA") || "Materia no informada";
+        const fecha = parseFechaChilena(extractTag(v, "FECHA"));
+        const { materia: materiaVot, resultado } = datosVotacionSenado((e) => extractTag(v, e));
         const si = parseInt(extractTag(v, "SI")) || 0;
         const no = parseInt(extractTag(v, "NO")) || 0;
         const abst = parseInt(extractTag(v, "ABSTENCION")) || 0;
         const conteoInformado = ["SI", "NO", "ABSTENCION"].some(t => extractTag(v, t).trim() !== "");
-        const resultado = extractTag(v, "ETAPADESCRIPCION") || extractTag(v, "RESULTADO") || "Resultado no informado";
         votaciones.push({
           id: `v-${digits}-${idx}`,
           fecha,

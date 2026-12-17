@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
+import { primerBoletin } from "../utils/boletines";
 import { parseFechaSesion } from "../utils/dateUtils";
 import { sintesisDeInforme } from "../utils/sintesisInforme";
 import { motion } from "motion/react";
@@ -243,7 +244,13 @@ export default function DashboardView({
   // Propone una síntesis con IA. Si falla, se conserva lo que el usuario tenía escrito y se muestra el error.
   const [sintesisError, setSintesisError] = useState("");
   const [sintesisCargando, setSintesisCargando] = useState(false);
+  // Lo que está abierto ahora: una respuesta de la IA que llega tarde no se agrega al texto de otra sesión o proyecto.
+  const abiertoAhora = selectedSesionForSummary ? `s:${selectedSesionForSummary.id}` : selectedProyectoForSummary ? `p:${selectedProyectoForSummary.id}` : "";
+  const abiertoRef = useRef(abiertoAhora);
+  abiertoRef.current = abiertoAhora;
+  useEffect(() => { setSintesisError(""); }, [abiertoAhora]);
   const proponerSintesis = async (cuerpo: Record<string, unknown>) => {
+    const pedidoPara = abiertoRef.current;
     setSintesisError(""); setSintesisCargando(true);
     try {
       const res = await fetch("/api/comisiones/sesion/generar-informe", {
@@ -252,10 +259,11 @@ export default function DashboardView({
         body: JSON.stringify({ ...cuerpo, videoId: "", videoTitle: "" })
       });
       const propuesta = res.ok ? sintesisDeInforme(await res.json()) : null;
+      if (abiertoRef.current !== pedidoPara) return;
       if (propuesta) setSummaryText((previo) => (previo.trim() ? `${previo.trim()}\n\n${propuesta}` : propuesta));
       else setSintesisError("La IA no pudo redactar una síntesis. Su texto no se modificó.");
     } catch {
-      setSintesisError("No se pudo conectar con el servidor. Su texto no se modificó.");
+      if (abiertoRef.current === pedidoPara) setSintesisError("No se pudo conectar con el servidor. Su texto no se modificó.");
     } finally { setSintesisCargando(false); }
   };
 
@@ -267,7 +275,7 @@ export default function DashboardView({
       sesionId: selectedSesionForSummary.id,
       sesionMateria: selectedSesionForSummary.materia,
       sesionFecha: selectedSesionForSummary.fecha,
-      boletinId: selectedSesionForSummary.materia?.match(/\b\d{1,2}\.?\d{3}-\d{2}\b/)?.[0] || ""
+      boletinId: primerBoletin(selectedSesionForSummary.materia)
     });
   };
 

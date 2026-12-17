@@ -1116,7 +1116,7 @@ export default function ProyectoDetailView({
               <div className="fixed inset-0 z-40" onClick={() => setShowAutoresPopover(false)} />
               <div className="absolute top-full mt-2 left-1/2 -translate-x-1/2 z-50 w-64 bg-white border border-slate-200 rounded-xl shadow-lg p-3.5 text-left animate-fade-in">
                 <p className="text-[9px] uppercase font-extrabold tracking-wider text-slate-400 mb-2">
-                  Autores ({proyecto.patrocinantes || (proyecto.autores ? proyecto.autores.split(",").length : 0) || 0} parlamentario{(proyecto.patrocinantes || 0) === 1 ? "" : "s"})
+                  Autores{(() => { const n = proyecto.patrocinantes || (proyecto.autores ? proyecto.autores.split(",").length : 0); return n ? ` (${n} parlamentario${n === 1 ? "" : "s"})` : ""; })()}
                 </p>
                 {proyecto.autores ? (
                   <ul className="flex flex-col gap-1.5">

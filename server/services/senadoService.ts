@@ -2,6 +2,9 @@ import { Proyecto, ActivityItem, VotacionItem, PasoComision } from "../../src/ty
 import { cache } from "./cacheService";
 import { generarContenidoUniversalIA, safeJsonParse, AIProviderAttempt } from "./aiService";
 import { MATERIA_COMISION_MAP } from "../../src/utils/proyectosResolver";
+import { datosVotacionSenado } from "../../src/utils/votacionSenado";
+import { limpiarEtapa } from "../../src/utils/tramitacion";
+import { asuntosSEnTexto, boletinesEnTexto, normalizarBoletin } from "../../src/utils/boletines";
 import { limpiarNombreComision } from "../../src/utils/comisionesNombre";
 
 export interface ProyectoListado {
@@ -432,8 +435,8 @@ export function proyectoDesdeXmlSenado(xml: string, digits: string): Proyecto | 
   else if (uLower.includes("suma")) urgencia = "Suma";
   else if (uLower.includes("simple")) urgencia = "Simple";
 
-  const etapa = extractTag(descBlock, "etapa") || "No informada";
-  const subetapa = extractTag(descBlock, "subetapa") || "";
+  const etapa = limpiarEtapa(extractTag(descBlock, "etapa")) || "No informada";
+  const subetapa = limpiarEtapa(extractTag(descBlock, "subetapa"));
   const estado = extractTag(descBlock, "estado") || "No informado";
   const linkMocion = urlOficialSenado(extractTagUrl(descBlock, "link_mensaje_mocion")) || `https://tramitacion.senado.cl/wspublico/tramitacion.php?boletin=${digits}`;
 
@@ -549,13 +552,12 @@ export function proyectoDesdeXmlSenado(xml: string, digits: string): Proyecto | 
   if (votacionesBlock) {
     const vots = extractAll(votacionesBlock, "votacion");
     vots.forEach((v, idx) => {
-      const fecha = extractTag(v, "FECHA"); // sin fecha en la ficha: no se reemplaza por la de ingreso
-      const materiaVot = extractTag(v, "MATERIA") || "Materia no informada";
+      const fecha = parseFechaChilena(extractTag(v, "FECHA")); // sin fecha en la ficha: no se reemplaza por la de ingreso
+      const { materia: materiaVot, resultado } = datosVotacionSenado((e) => extractTag(v, e));
       const si = parseInt(extractTag(v, "SI")) || 0;
       const no = parseInt(extractTag(v, "NO")) || 0;
       const abst = parseInt(extractTag(v, "ABSTENCION")) || 0;
       const conteoInformado = ["SI", "NO", "ABSTENCION"].some(t => extractTag(v, t).trim() !== "");
-      const resultado = extractTag(v, "ETAPADESCRIPCION") || "Resultado no informado";
       votaciones.push({
         id: `v-${digits}-${idx}`,
         fecha,
@@ -987,13 +989,13 @@ export function parsearCitacionesSenado(raw: any): { citaciones: any[]; porComis
     const dayCitaciones: any[] = [];
     
     for (const c of day.CITACIONES || []) {
-      const boletinesPoints = c.PUNTOS_PROPUESTOS?.map((p: any) => p.NUMERO_BOLETIN).filter(Boolean) || [];
       
       // Also extract bulletins mentioned in MATERIA text (e.g. Bol.N° 17088-12, 16.553-12, 18525-06)
       const materiaText = c.MATERIA || "";
-      const materiaMatches = [...materiaText.matchAll(/(?:bol(?:et[ií]n)?\.?\s*n[°º\s]*|bolet[ií]n\s+)?([0-9]{1,2}\.?[0-9]{3}-[0-9]{2})/gi)]
-        .map(m => m[1].replace(/\./g, "").trim())
-        .filter(b => /^\d{3,6}-\d{2}$/.test(b));
+      const materiaMatches = boletinesEnTexto(materiaText);
+      // Los puntos traen el número sin la «S» de los asuntos propios del Senado; la materia dice cuáles lo son.
+      const asuntosS = asuntosSEnTexto(materiaText);
+      const boletinesPoints: string[] = (c.PUNTOS_PROPUESTOS || []).map((p: any) => normalizarBoletin(String(p.NUMERO_BOLETIN || ""))).filter((b: string) => b && !asuntosS.includes(b));
 
       const allBoletines = [...new Set([...boletinesPoints, ...materiaMatches])];
 
@@ -1537,8 +1539,8 @@ export function parsearDetalleSesionSenado(d: any, url: string): DetalleSesionSe
 const FS_DET = (id: string) => `https://firestore.googleapis.com/v1/projects/${FS_PROY_S}/databases/(default)/documents/sesiones_senado_detalle/${encodeURIComponent(id)}?key=${FS_KEY_S}`;
 
 /** Guarda detalles de sesiones enviados por la extensión (respuesta de web-back commission_session). */
-export async function importarDetallesSesionesSenado(items: { idComision: string; idSesion: string; raw: any }[]): Promise<number> {
-  let n = 0;
+export async function importarDetallesSesionesSenado(items: { idComision: string; idSesion: string; raw: any }[]): Promise<string[]> {
+  const guardadas: string[] = [];
   for (const it of items || []) {
     const d = Array.isArray(it?.raw?.data) ? it.raw.data[0] : it?.raw;
     if (!d || !/^\d+$/.test(String(it.idSesion)) || !/^\d+$/.test(String(it.idComision))) continue;
@@ -1549,11 +1551,11 @@ export async function importarDetallesSesionesSenado(items: { idComision: string
       signal: AbortSignal.timeout(10000)
     });
     if (r.ok) {
-      n++; cache.set(`detalle_sesion_senado_${it.idComision}_${it.idSesion}`, det, 7 * 24 * 60 * 60 * 1000);
+      guardadas.push(String(it.idSesion)); cache.set(`detalle_sesion_senado_${it.idComision}_${it.idSesion}`, det, 7 * 24 * 60 * 60 * 1000);
       await registrarPresentaciones(String(it.idComision), String(it.idSesion), det).catch(() => undefined);
     }
   }
-  return n;
+  return guardadas;
 }
 
 export async function detalleSesionSenado(idComision: string, idSesion: string): Promise<DetalleSesionSenado> {

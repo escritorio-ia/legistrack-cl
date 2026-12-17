@@ -126,3 +126,13 @@ test("historial: si fallan las fuentes, se conserva el guardado", async () => {
   assert.equal(h.comisiones.length, 1);
   assert.equal(docs.get("/historial_proyectos/18885-05").historial.mapValue.fields.firma.stringValue, "anterior");
 });
+
+test("detalles del Senado: se informa cuáles se guardaron, no solo cuántos", async () => {
+  const { importarDetallesSesionesSenado } = await import("../server/services/senadoService");
+  const r = await importarDetallesSesionesSenado([
+    { idComision: "188", idSesion: "901", raw: { data: [{ FECHA: "01/12/2026", PUNTOS: [] }] } },
+    { idComision: "188", idSesion: "902", raw: { data: [] } },
+  ]);
+  assert.deepEqual(r.filter((x) => x === "902"), []);
+  assert.deepEqual(r, ["901"]);
+});

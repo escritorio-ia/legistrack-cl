@@ -23,9 +23,11 @@ import { unirPersonas, buscarPersona, type ObservacionPersona } from "../../src/
 const hoy = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
 const isoDe = (f: any) => { const t = String(f || ""); const m = t.match(/(\d{4})-(\d{2})-(\d{2})/); if (m) return m[0]; const d = t.match(/(\d{1,2})[/-](\d{1,2})[/-](\d{4})/); return d ? `${d[3]}-${d[2].padStart(2, "0")}-${d[1].padStart(2, "0")}` : ""; };
 const dias = (a: string, b: string) => Math.round((new Date(`${b}T12:00:00Z`).getTime() - new Date(`${a}T12:00:00Z`).getTime()) / 86400000);
-const conTiempo = <T,>(p: Promise<T>, ms: number, def: T, alFallar?: () => void) => new Promise<T>((ok) => {
-  const reloj = setTimeout(() => { alFallar?.(); ok(def); }, ms);
-  p.then((v) => { clearTimeout(reloj); ok(v); }, () => { clearTimeout(reloj); alFallar?.(); ok(def); });
+export const conTiempo = <T,>(p: Promise<T>, ms: number, def: T, alFallar?: () => void) => new Promise<T>((ok) => {
+  let avisado = false; // una fuente que se demora y después falla se avisa una sola vez
+  const fallar = () => { if (!avisado) { avisado = true; alFallar?.(); } ok(def); };
+  const reloj = setTimeout(fallar, ms);
+  p.then((v) => { clearTimeout(reloj); ok(v); }, () => { clearTimeout(reloj); fallar(); });
 });
 const mismaComision = (a: string, b: string) => { const x = normComision(a), y = normComision(b); return !!x && !!y && (x === y || x.includes(y) || y.includes(x)); };
 const camaraDe = (t: string) => (/senado/i.test(t) ? "Senado" : /c[aá]mara|diputad/i.test(t) ? "Cámara" : "");

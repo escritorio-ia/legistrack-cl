@@ -62,6 +62,16 @@ export function boletinDeDescripcion(texto: string): string {
   return m ? normalizarBoletin(m[1]) : "";
 }
 
+/**
+ * Resultado de una votación según el servicio por proyecto de la Cámara. Ese servicio rotula «Unánime» votaciones que
+ * el servicio por año informa como «Rechazado» (48 de 48 contrastadas en diciembre de 2026). Con votos en contra no
+ * hubo unanimidad: se rechazó. Sin votos en contra no se puede saber, y se dice.
+ */
+export function resultadoVotacionProyecto(rotulo: string, _si: number, no: number): string {
+  if (!/^\s*un[aá]nime/i.test(rotulo || "")) return rotulo || "Resultado no informado";
+  return no > 0 ? "Rechazado" : "Resultado no informado";
+}
+
 /** Respuesta de web-back.senado.cl/api/weekly_table -> sesiones de Sala del Senado con su tabla. */
 export function parsearTablaSenado(raw: any): SesionSala[] {
   const data: any[] = Array.isArray(raw?.data) ? raw.data : [];

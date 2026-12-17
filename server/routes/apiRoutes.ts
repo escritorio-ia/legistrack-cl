@@ -3,7 +3,7 @@ instalarCredencialFirestore();
 import { sincronizarRegistroSesiones, sesionesRegistradasDeBoletin, sesionesRegistradasDeComision } from "../services/registroSesionesService";
 import { olvidarCuenta, exigirSesion, credencialesValidas, fijarSesion, cerrarSesion, sesionActual, authConfigurada, demasiadosIntentos, registrarFallo, limpiarFallos } from "../services/authService";
 import { generarInformeSesion } from "../services/informeSesionService";
-import { pasoTranscripcionAutomatica, estadoTranscripcionAutomatica, pasoEncadenado, leerControl, fijarControl, siguientePaso } from "../services/transcripcionAutomaticaService";
+import { pasoTranscripcionAutomatica, estadoTranscripcionAutomatica, pasoEncadenado, leerControl, fijarControl, siguientePaso, quedaTrabajo } from "../services/transcripcionAutomaticaService";
 import { resumenComisionesBoletin } from "../services/resumenBoletinService";
 import { construirHistorial } from "../services/historialService";
 import { contextoRuta } from "../services/usoFirestore";
@@ -1353,12 +1353,12 @@ apiRouter.post("/senado/sesiones/detalle/importar", expressText({ type: "text/pl
   if (rechazo) return res.status(rechazo.status).json({ ok: false, error: rechazo.error });
   if (!Array.isArray(body?.detalles)) return res.status(400).json({ ok: false, error: "Faltan detalles." });
   try {
-    const n = await importarDetallesSesionesSenado(body.detalles.slice(0, 60));
+    const guardadas = await importarDetallesSesionesSenado(body.detalles.slice(0, 60));
     // Texto de las presentaciones nuevas, por detrás (sin hacer esperar a la extensión).
     const ctx = (globalThis as any)[Symbol.for("@vercel/request-context")]?.get?.();
     const fondo = procesarPresentacionesPendientes(4, 50000).catch(() => 0);
     if (ctx?.waitUntil) ctx.waitUntil(fondo);
-    res.json({ ok: true, detalles: n, registro: await registrarTrasImportar() });
+    res.json({ ok: true, detalles: guardadas.length, guardadas, registro: await registrarTrasImportar() });
   }
   catch (err: any) { res.status(422).json({ ok: false, error: err?.message || String(err) }); }
 });
@@ -2064,7 +2064,7 @@ async function pasoAuto(req: Request, res: Response) {
     const r = await pasoTranscripcionAutomatica();
     // Si la transcripción está iniciada desde el navegador, la tarea diaria retoma la cadena.
     const control = await leerControl();
-    if (control.activa && r.ok && !["nada", "tope", "inactiva", "sin_youtube", "ocupado"].includes(r.accion)) {
+    if (control.activa && quedaTrabajo(r)) {
       const sig = siguientePaso(baseDe(req));
       const ctx = (globalThis as any)[Symbol.for("@vercel/request-context")]?.get?.();
       if (ctx?.waitUntil) ctx.waitUntil(sig); else await sig;

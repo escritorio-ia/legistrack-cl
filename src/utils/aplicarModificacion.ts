@@ -66,7 +66,7 @@ export function aplicarModificacion(textoArticulo: string, instruccion: string):
   if (verbos.length !== 1) return { ok: false, motivo: verbos.length ? "La instrucción contiene más de un cambio." : "Este tipo de instrucción no se aplica automáticamente." };
   const verbo = verbos[0] || "";
   const inserta = /^(intercal|agreg|incorpor|anad)/.test(verbo);
-  const noClara = { ok: false as const, motivo: "La instrucción cita más textos de los esperados: no se puede saber con exactitud cuál es el cambio." };
+  const noClara = { ok: false as const, motivo: "La instrucción no cita la cantidad de textos que corresponde a este cambio: no se puede saber con exactitud cuál es el cambio." };
 
   // Intercálase / agrégase … entre las palabras "A" y "B" … "X"
   if (inserta && /\bentre\b/.test(fuera)) {

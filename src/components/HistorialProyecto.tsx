@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { BookOpenCheck, Loader2, RefreshCw, Copy, Check, Printer, ChevronDown, ChevronRight, ExternalLink, AlertTriangle, Clock, ArrowDown } from "lucide-react";
 import type { HistorialProyecto as H, ComisionHistorial } from "../utils/historial";
 import { CATEGORIAS } from "../utils/informeSesion";
+import { tramitacionTerminada } from "../utils/tramitacion";
 import { fechaISO } from "../utils/lineaTiempo";
 import { buscarPersona, cargoEnFecha, type Persona } from "../utils/personas";
 import { X } from "lucide-react";
@@ -147,7 +148,8 @@ export default function HistorialProyecto({ proyecto, ficha, fichaCargando, info
     else hoyTxt = fExp || c.expositores.length ? `escuchando a expertos e invitados (${c.expositores.length} expositor(es) registrados).` : "en estudio; las sesiones registradas aún no permiten saber en qué fase está.";
     return { pasos, actual: idx, despachado, hoy: hoyTxt };
   }, [actual, plazoIndicaciones, timeline]);
-  const enEstudio = informado(proyecto.comisionActual) ? proyecto.comisionActual : actual && fase && !fase.despachado && proyecto.estado !== "Publicado como Ley" ? actual.nombre : "";
+  const terminada = tramitacionTerminada(proyecto);
+  const enEstudio = terminada ? "" : informado(proyecto.comisionActual) ? proyecto.comisionActual : actual && fase && !fase.despachado && proyecto.estado !== "Publicado como Ley" ? actual.nombre : "";
   const avisoCritico = useMemo(() => {
     const t = actual?.temas?.find((x) => x.estado !== "resuelto" && x.fechas.length >= 2);
     if (t) return `${t.tema} sigue ${t.estado === "pendiente" ? "pendiente" : "en debate"} tras ${t.fechas.length} sesiones.`;
@@ -237,7 +239,7 @@ export default function HistorialProyecto({ proyecto, ficha, fichaCargando, info
       )}
 
       {/* Fase dentro de la comisión actual */}
-      {actual && fase && (
+      {actual && fase && !terminada && (
         <section className="mt-5">
           <h3 className="text-[15px] font-bold text-slate-800 mb-3">¿En qué fase está en {sinComision(actual.nombre)}?</h3>
           <ol className="grid grid-cols-1 sm:grid-cols-5 gap-0 sm:gap-1">
